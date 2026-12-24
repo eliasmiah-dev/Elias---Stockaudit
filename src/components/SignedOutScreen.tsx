@@ -97,7 +97,7 @@ export const SignedOutScreen: React.FC<SignedOutScreenProps> = ({
             {notice && (
               <div
                 role="alert"
-                className="mt-5 px-4 py-3 rounded-lg border border-red-500/40 bg-red-950/50 text-sm text-red-300 max-w-xl"
+                className="mt-5 px-4 py-3 rounded-lg border border-red-500/40 bg-red-950/50 text-sm text-red-300 max-w-xl break-words leading-relaxed"
               >
                 {notice}
               </div>

@@ -51,15 +51,32 @@ export default function App() {
         err && typeof err === 'object' && 'code' in err
           ? String((err as { code?: unknown }).code)
           : '';
-      if (code === 'auth/popup-blocked') {
+      const host =
+        typeof window !== 'undefined' ? window.location.hostname : '';
+      if (code === 'auth/unauthorized-domain') {
+        setAuthNotice(
+          `Domain "${host}" is not authorized in Firebase Auth yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains (project: gen-lang-client-0569276306), then try again.`
+        );
+      } else if (code === 'auth/popup-blocked') {
         setAuthNotice(
           'Pop-up was blocked by your browser. Please allow pop-ups for this site and try again.'
         );
-      } else if (code === 'auth/popup-closed-by-user') {
+      } else if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
         setAuthNotice('Sign-in was cancelled before completing.');
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthNotice(
+          'Google Sign-In is disabled in Firebase Console. Enable Google under Authentication → Sign-in method.'
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setAuthNotice(
+          'Network error while contacting Google Sign-In. Check your connection or ad-blocker and try again.'
+        );
       } else {
         setAuthNotice(
-          'Could not sign in with Google. Please try again and allow Drive and Sheets access.'
+          `Could not sign in with Google${code ? ` (${code})` : ''}. Please try again and allow Drive and Sheets access.`
         );
       }
     } finally {
