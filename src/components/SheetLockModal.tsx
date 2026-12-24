@@ -11,6 +11,7 @@ interface SheetLockModalProps {
   currentSheetTitle: string;
   onLock: (pinHash: string | null) => void;
   onUnlock: () => void;
+  onOpenPasswordSettings?: () => void;
 }
 
 export const SheetLockModal: React.FC<SheetLockModalProps> = ({
@@ -21,6 +22,7 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
   currentSheetTitle,
   onLock,
   onUnlock,
+  onOpenPasswordSettings,
 }) => {
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
@@ -101,28 +103,28 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label={isCurrentlyLocked ? 'Unlock Sheet' : 'Lock Sheet'}
     >
-      <div className="bg-[#111114] border border-[#27272A] rounded-lg w-full max-w-md overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#27272A] flex items-center justify-between gap-3">
+      <div className="bg-white border border-[#E5E7EB] rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Lock
               className={`w-4 h-4 shrink-0 ${
-                isCurrentlyLocked ? 'text-amber-400' : 'text-[#F97316]'
+                isCurrentlyLocked ? 'text-amber-600' : 'text-[#EA580C]'
               }`}
               strokeWidth={2}
             />
-            <h2 className="font-display text-base font-semibold text-[#FAFAFA] truncate">
+            <h2 className="font-display text-base font-bold text-[#0F172A] truncate">
               {isCurrentlyLocked ? 'Sheet is Locked' : 'Lock Active Sheet'}
             </h2>
           </div>
           <button
             type="button"
             onClick={resetAndClose}
-            className="p-1.5 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#27272A]"
+            className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9]"
             aria-label="Close"
           >
             <X className="w-4 h-4" />
@@ -131,16 +133,16 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
 
         {isCurrentlyLocked ? (
           <form onSubmit={handleUnlockSubmit} className="p-6 space-y-4">
-            <div className="p-3.5 rounded-md bg-[#18181B] border border-[#27272A] text-xs space-y-1">
-              <p className="font-medium text-[#FAFAFA] truncate">
+            <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E5E7EB] text-xs space-y-1">
+              <p className="font-semibold text-[#0F172A] truncate">
                 {lockedConfig.spreadsheetName}
               </p>
-              <p className="text-[#A1A1AA]">
+              <p className="text-[#64748B]">
                 Tab: {lockedConfig.sheetTitle} · Locked {lockedDate}
               </p>
             </div>
 
-            <p className="text-xs text-[#A1A1AA] leading-relaxed">
+            <p className="text-xs text-[#475569] leading-relaxed">
               While locked, switching spreadsheets and changing column mappings
               are disabled so auditors stay on this assigned sheet. You can
               still scan, count, match, decline, and sync counts.
@@ -148,9 +150,23 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
 
             {lockedConfig.pinHash && (
               <div>
-                <label className="block text-xs font-medium text-[#E4E4E7] mb-1.5">
-                  Unlock PIN
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-[#334155]">
+                    Unlock PIN
+                  </label>
+                  {onOpenPasswordSettings && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetAndClose();
+                        onOpenPasswordSettings();
+                      }}
+                      className="text-[11px] font-semibold text-[#EA580C] hover:underline"
+                    >
+                      Forgot PIN?
+                    </button>
+                  )}
+                </div>
                 <input
                   type="password"
                   inputMode="numeric"
@@ -159,13 +175,13 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
                   value={pin}
                   onChange={(e) => setPin(e.target.value)}
                   placeholder="Enter PIN"
-                  className="w-full h-10 px-3 font-mono tracking-widest text-sm border border-[#3F3F46] rounded-md bg-[#0D0D10] text-[#FAFAFA] placeholder:text-[#52525B] focus:outline-none focus:border-[#F97316]"
+                  className="w-full h-10 px-3 font-mono tracking-widest text-sm border border-[#D1D5DB] rounded-lg bg-white text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#EA580C]"
                 />
               </div>
             )}
 
             {error && (
-              <div className="px-3 py-2 rounded-md border border-red-500/40 bg-red-950/50 text-xs text-red-300 flex items-center gap-2">
+              <div className="px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700 flex items-center gap-2">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -175,14 +191,14 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="h-9 px-4 text-xs font-medium border border-[#3F3F46] bg-[#18181B] rounded-md text-[#D4D4D8] hover:text-[#FAFAFA]"
+                className="h-9 px-4 text-xs font-medium border border-[#D1D5DB] bg-white rounded-lg text-[#334155] hover:bg-[#F8FAFC]"
               >
                 Keep Locked
               </button>
               <button
                 type="submit"
                 disabled={isBusy}
-                className="h-9 px-4 text-xs font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="h-9 px-4 text-xs font-semibold bg-[#EA580C] text-white rounded-lg hover:bg-[#C2410C] inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Unlock className="w-3.5 h-3.5" />
                 Unlock Sheet
@@ -191,15 +207,15 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
           </form>
         ) : (
           <form onSubmit={handleLockSubmit} className="p-6 space-y-4">
-            <div className="p-3.5 rounded-md bg-[#18181B] border border-[#27272A] text-xs space-y-1">
-              <p className="font-medium text-[#FAFAFA] truncate">
+            <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E5E7EB] text-xs space-y-1">
+              <p className="font-semibold text-[#0F172A] truncate">
                 {currentSpreadsheetName}
               </p>
-              <p className="text-[#A1A1AA]">Tab: {currentSheetTitle}</p>
+              <p className="text-[#64748B]">Tab: {currentSheetTitle}</p>
             </div>
 
-            <div className="flex items-start gap-2.5 text-xs text-[#A1A1AA] leading-relaxed">
-              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2.5 text-xs text-[#475569] leading-relaxed">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <p>
                 Locking pins this spreadsheet in this browser so it stays
                 selected across reloads and prevents accidentally switching
@@ -209,7 +225,7 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
-                <label className="block text-xs font-medium text-[#E4E4E7] mb-1.5">
+                <label className="block text-xs font-semibold text-[#334155] mb-1.5">
                   Optional PIN (4–6 digits)
                 </label>
                 <input
@@ -219,11 +235,11 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
                   value={pin}
                   onChange={(e) => setPin(e.target.value)}
                   placeholder="Leave blank if none"
-                  className="w-full h-9 px-3 font-mono text-xs border border-[#3F3F46] rounded-md bg-[#0D0D10] text-[#FAFAFA] placeholder:text-[#52525B] focus:outline-none focus:border-[#F97316]"
+                  className="w-full h-9 px-3 font-mono text-xs border border-[#D1D5DB] rounded-lg bg-white text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#EA580C]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#E4E4E7] mb-1.5">
+                <label className="block text-xs font-semibold text-[#334155] mb-1.5">
                   Confirm PIN
                 </label>
                 <input
@@ -234,13 +250,13 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
                   onChange={(e) => setConfirmPin(e.target.value)}
                   disabled={!pin.trim()}
                   placeholder="Repeat PIN"
-                  className="w-full h-9 px-3 font-mono text-xs border border-[#3F3F46] rounded-md bg-[#0D0D10] text-[#FAFAFA] placeholder:text-[#52525B] disabled:opacity-40 focus:outline-none focus:border-[#F97316]"
+                  className="w-full h-9 px-3 font-mono text-xs border border-[#D1D5DB] rounded-lg bg-white text-[#0F172A] placeholder:text-[#94A3B8] disabled:bg-[#F1F5F9] disabled:opacity-60 focus:outline-none focus:border-[#EA580C]"
                 />
               </div>
             </div>
 
             {error && (
-              <div className="px-3 py-2 rounded-md border border-red-500/40 bg-red-950/50 text-xs text-red-300 flex items-center gap-2">
+              <div className="px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700 flex items-center gap-2">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -250,14 +266,14 @@ export const SheetLockModal: React.FC<SheetLockModalProps> = ({
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="h-9 px-4 text-xs font-medium border border-[#3F3F46] bg-[#18181B] rounded-md text-[#D4D4D8] hover:text-[#FAFAFA]"
+                className="h-9 px-4 text-xs font-medium border border-[#D1D5DB] bg-white rounded-lg text-[#334155] hover:bg-[#F8FAFC]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isBusy}
-                className="h-9 px-4 text-xs font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="h-9 px-4 text-xs font-semibold bg-[#EA580C] text-white rounded-lg hover:bg-[#C2410C] inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Lock className="w-3.5 h-3.5" />
                 Lock Sheet

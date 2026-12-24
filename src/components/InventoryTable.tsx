@@ -5,6 +5,8 @@ import {
   ArrowUpDown,
   RotateCcw,
   Barcode,
+  Save,
+  Loader2,
 } from 'lucide-react';
 import {
   InventoryItem,
@@ -26,6 +28,10 @@ type SortKey =
 interface InventoryTableProps {
   items: InventoryItem[];
   onSetBucket: (itemId: string, bucket: StockBucket, value: number) => void;
+  onSaveRow?: (itemId: string) => void;
+  savingRowIds?: Set<string>;
+  onRequestResetRow?: (item: InventoryItem) => void;
+  resettingRowIds?: Set<string>;
   onRevertRow: (itemId: string) => void;
   onOpenInScanner: (item: InventoryItem) => void;
   onOpenCountPopup: (item: InventoryItem) => void;
@@ -37,6 +43,10 @@ const PAGE_SIZE_OPTIONS = [50, 100, 200];
 export const InventoryTable: React.FC<InventoryTableProps> = ({
   items,
   onSetBucket,
+  onSaveRow,
+  savingRowIds,
+  onRequestResetRow,
+  resettingRowIds,
   onRevertRow,
   onOpenInScanner,
   onOpenCountPopup,
@@ -93,19 +103,19 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
     className?: string;
   }> = ({ label, colKey, align = 'left', className = '' }) => (
     <th
-      className={`py-2.5 px-2.5 whitespace-nowrap ${
+      className={`py-2.5 px-1.5 whitespace-nowrap ${
         align === 'right' ? 'text-right' : 'text-left'
       } ${className}`}
     >
       <button
         type="button"
         onClick={() => toggleSort(colKey)}
-        className={`inline-flex items-center gap-1 hover:text-[#FAFAFA] transition-colors ${
-          sortKey === colKey ? 'text-[#FB923C]' : 'text-[#A1A1AA]'
+        className={`inline-flex items-center gap-0.5 hover:text-[#0F172A] transition-colors uppercase tracking-wider text-[10px] font-semibold ${
+          sortKey === colKey ? 'text-[#EA580C]' : 'text-[#64748B]'
         }`}
       >
         <span>{label}</span>
-        <ArrowUpDown className="w-3 h-3 opacity-70" />
+        <ArrowUpDown className="w-2.5 h-2.5 opacity-70" />
       </button>
     </th>
   );
@@ -120,62 +130,68 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
   };
 
   return (
-    <div className="bg-[#111114] border border-[#27272A] rounded-lg overflow-hidden">
+    <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       <div className="overflow-x-auto">
-        <table className="w-full text-xs border-collapse min-w-[1060px]">
-          <thead className="bg-[#18181B] border-b border-[#27272A] font-medium">
+        <table className="w-full text-xs border-collapse min-w-[960px]">
+          <thead className="bg-[#F8FAFC] border-b border-[#E5E7EB]">
             <tr>
-              <SortHeader label="Sl" colKey="slNo" className="pl-4 w-12" />
-              <th className="py-2.5 px-2.5 text-left text-[#A1A1AA] whitespace-nowrap w-36">
+              <SortHeader label="Sl" colKey="slNo" className="pl-3 pr-1 w-10" />
+              <th className="py-2.5 px-1.5 text-left text-[#64748B] uppercase tracking-wider text-[10px] font-semibold whitespace-nowrap w-[108px]">
                 Barcode
               </th>
               <SortHeader label="Display Name" colKey="displayName" />
-              <SortHeader label="Price" colKey="salesPrice" align="right" className="w-20" />
+              <SortHeader label="Price" colKey="salesPrice" align="right" className="w-14" />
               <SortHeader
                 label="On Hand"
                 colKey="quantityOnHand"
                 align="right"
-                className="w-20"
+                className="w-16"
               />
-              <th className="py-2.5 px-2 text-right text-[#A1A1AA] whitespace-nowrap w-20">
+              <th className="py-2.5 px-1 text-right text-[#64748B] uppercase tracking-wider text-[10px] font-semibold whitespace-nowrap w-13">
                 Store
               </th>
-              <th className="py-2.5 px-2 text-right text-[#A1A1AA] whitespace-nowrap w-20">
-                Display
+              <th className="py-2.5 px-1 text-right text-[#64748B] uppercase tracking-wider text-[10px] font-semibold whitespace-nowrap w-13">
+                Disp
               </th>
-              <th className="py-2.5 px-2 text-right text-[#A1A1AA] whitespace-nowrap w-20">
+              <th className="py-2.5 px-1 text-right text-[#64748B] uppercase tracking-wider text-[10px] font-semibold whitespace-nowrap w-13">
                 Shelf
               </th>
-              <th className="py-2.5 px-2 text-right text-[#A1A1AA] whitespace-nowrap w-20">
-                Reject
+              <th className="py-2.5 px-1 text-right text-[#64748B] uppercase tracking-wider text-[10px] font-semibold whitespace-nowrap w-13">
+                Rej
               </th>
               <SortHeader
-                label="Physical"
+                label="Phys"
                 colKey="physical"
                 align="right"
-                className="w-20"
+                className="w-13"
               />
               <SortHeader
                 label="Short/Over"
                 colKey="shortOver"
                 align="right"
-                className="w-24"
+                className="w-[72px]"
               />
-              <th className="py-2.5 px-2.5 text-left text-[#A1A1AA] whitespace-nowrap w-24">
+              <th className="py-2.5 px-1.5 text-left text-[#64748B] uppercase tracking-wider text-[10px] font-semibold whitespace-nowrap w-[72px]">
                 Status
               </th>
-              <th className="py-2.5 pr-4 pl-2 text-right text-[#A1A1AA] whitespace-nowrap w-28">
+              <th className="py-2.5 px-1 text-center text-[#64748B] uppercase tracking-wider text-[10px] font-semibold whitespace-nowrap w-[62px]">
+                Save
+              </th>
+              <th className="py-2.5 px-1 text-center text-[#64748B] uppercase tracking-wider text-[10px] font-semibold whitespace-nowrap w-[66px]">
+                Reset
+              </th>
+              <th className="py-2.5 pr-3 pl-1 text-right text-[#64748B] uppercase tracking-wider text-[10px] font-semibold whitespace-nowrap w-[90px]">
                 Action
               </th>
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-[#1F1F23]">
+          <tbody className="divide-y divide-[#F1F5F9]">
             {pagedItems.length === 0 ? (
               <tr>
                 <td
-                  colSpan={13}
-                  className="py-16 text-center text-sm text-[#A1A1AA]"
+                  colSpan={15}
+                  className="py-16 text-center text-sm text-[#64748B]"
                 >
                   {emptyMessage}
                 </td>
@@ -190,46 +206,53 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                     key={item.id}
                     className={`h-10 transition-colors ${
                       status === 'Declined'
-                        ? 'bg-red-950/25 hover:bg-red-950/40'
+                        ? 'bg-red-50/60 hover:bg-red-50'
                         : item.isDirty
-                          ? 'bg-[#F97316]/10 hover:bg-[#F97316]/15'
-                          : 'hover:bg-[#18181B]'
+                          ? 'bg-[#FFF7ED] hover:bg-[#FFEDD5]/70'
+                          : 'hover:bg-[#F8FAFC]'
                     }`}
                   >
-                    <td className="pl-4 pr-2 font-mono tabular-nums text-[#71717A]">
+                    <td className="pl-3 pr-1 font-mono tabular-nums text-[#64748B] text-[11px]">
                       {item.slNo}
                     </td>
-                    <td className="px-2.5 font-mono text-[11px] text-[#D4D4D8] whitespace-nowrap">
+                    <td className="px-1.5 font-mono text-[10.5px] text-[#334155] whitespace-nowrap max-w-[112px] truncate" title={item.barcode}>
                       <button
                         type="button"
                         onClick={() => onOpenCountPopup(item)}
-                        className="hover:text-[#FB923C] hover:underline text-left"
+                        className="hover:text-[#EA580C] hover:underline text-left truncate block w-full"
                       >
                         {item.barcode || (
-                          <span className="text-[#52525B]">—</span>
+                          <span className="text-[#94A3B8]">—</span>
                         )}
                       </button>
                     </td>
-                    <td className="px-2.5 max-w-[300px]">
+                    <td className="px-1.5 max-w-[200px] min-w-[120px]">
                       <button
                         type="button"
                         onClick={() => onOpenCountPopup(item)}
+                        title={item.displayName}
                         className="text-left w-full group"
                       >
-                        <div className="truncate font-medium text-[#F4F4F5] group-hover:text-[#FB923C]">
+                        <div className="truncate font-medium text-[#0F172A] group-hover:text-[#EA580C]">
                           {item.displayName}
                         </div>
-                        <div className="text-[11px] text-[#71717A] truncate">
+                        <div className="text-[10.5px] text-[#64748B] truncate">
                           {item.category}
+                          {item.sessionChanged && (
+                            <span className="text-[#EA580C] font-semibold">
+                              {' '}
+                              · Scanned
+                            </span>
+                          )}
                           {item.declineNote ? ` · ${item.declineNote}` : ''}
                           {item.isDirty ? ' · Edited' : ''}
                         </div>
                       </button>
                     </td>
-                    <td className="px-2.5 text-right font-mono tabular-nums text-[#A1A1AA] whitespace-nowrap">
+                    <td className="px-1.5 text-right font-mono tabular-nums text-[#64748B] whitespace-nowrap text-[11px]">
                       {item.salesPrice > 0 ? formatCurrency(item.salesPrice) : '—'}
                     </td>
-                    <td className="px-2.5 text-right font-mono tabular-nums font-medium text-[#FAFAFA]">
+                    <td className="px-1.5 text-right font-mono tabular-nums font-semibold text-[#0F172A]">
                       {item.quantityOnHand}
                     </td>
 
@@ -237,7 +260,7 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                     {(
                       ['storeStock', 'display', 'displayShelf', 'reject'] as StockBucket[]
                     ).map((bucket) => (
-                      <td key={bucket} className="px-1.5 py-1">
+                      <td key={bucket} className="px-0.5 py-1">
                         <input
                           type="number"
                           min={0}
@@ -251,51 +274,112 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                           onChange={(e) =>
                             handleNumberInput(item.id, bucket, e.target.value)
                           }
-                          className="w-16 h-7 px-1.5 text-right font-mono tabular-nums text-xs border border-[#3F3F46] rounded bg-[#0D0D10] text-[#FAFAFA] placeholder:text-[#52525B] focus:outline-none focus:border-[#F97316] ml-auto block"
+                          className="w-12 h-7 px-1 text-right font-mono tabular-nums text-[11px] border border-[#D1D5DB] rounded bg-white text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#EA580C] ml-auto block"
                         />
                       </td>
                     ))}
 
-                    <td className="px-2.5 text-right font-mono tabular-nums font-semibold text-[#FB923C]">
+                    <td
+                      className={`px-1.5 text-right font-mono tabular-nums font-bold ${
+                        status === 'Match'
+                          ? 'text-emerald-700'
+                          : 'text-[#EA580C]'
+                      }`}
+                    >
                       {physical}
                     </td>
-                    <td
-                      className={`px-2.5 text-right font-mono tabular-nums font-semibold ${
-                        diff < 0
-                          ? 'text-red-400'
-                          : diff > 0
-                            ? 'text-amber-400'
-                            : 'text-emerald-400'
-                      }`}
-                    >
-                      {diff > 0 ? `+${diff}` : diff}
+                    <td className="px-1.5 text-right whitespace-nowrap">
+                      <span
+                        className={`inline-block px-1.5 py-0.5 rounded font-mono tabular-nums font-semibold text-[11px] ${
+                          diff < 0
+                            ? 'bg-red-50 text-red-700'
+                            : diff > 0
+                              ? 'bg-amber-50 text-amber-700'
+                              : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {diff > 0 ? `+${diff}` : diff}
+                      </span>
                     </td>
-                    <td
-                      className={`px-2.5 whitespace-nowrap font-medium ${
-                        status === 'Declined' || status === 'Short'
-                          ? 'text-red-400'
-                          : status === 'Over'
-                            ? 'text-amber-400'
-                            : status === 'Match'
-                              ? 'text-emerald-400'
-                              : 'text-[#71717A]'
-                      }`}
-                    >
-                      {status}
+                    <td className="px-1.5 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                          status === 'Declined' || status === 'Short'
+                            ? 'text-red-700'
+                            : status === 'Over'
+                              ? 'text-amber-700'
+                              : status === 'Match'
+                                ? 'text-emerald-700'
+                                : 'text-[#64748B]'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            status === 'Declined' || status === 'Short'
+                              ? 'bg-red-500'
+                              : status === 'Over'
+                                ? 'bg-amber-500'
+                                : status === 'Match'
+                                  ? 'bg-emerald-500'
+                                  : 'bg-[#CBD5E1]'
+                          }`}
+                        />
+                        {status}
+                      </span>
                     </td>
-                    <td className="pr-4 pl-2 text-right whitespace-nowrap">
+                    <td className="px-1 text-center whitespace-nowrap">
+                      {onSaveRow && (
+                        <button
+                          type="button"
+                          disabled={savingRowIds?.has(item.id)}
+                          onClick={() => onSaveRow(item.id)}
+                          title="Save this row to Google Sheets"
+                          className={`h-7 px-2 text-[11px] font-semibold rounded inline-flex items-center gap-1 transition-colors disabled:opacity-60 ${
+                            item.isDirty
+                              ? 'bg-[#EA580C] text-white hover:bg-[#C2410C]'
+                              : 'border border-[#D1D5DB] bg-white text-[#475569] hover:border-[#EA580C] hover:text-[#EA580C]'
+                          }`}
+                        >
+                          {savingRowIds?.has(item.id) ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Save className="w-3 h-3" />
+                          )}
+                          {savingRowIds?.has(item.id) ? '...' : 'Save'}
+                        </button>
+                      )}
+                    </td>
+                    <td className="px-1 text-center whitespace-nowrap">
+                      {onRequestResetRow && (
+                        <button
+                          type="button"
+                          disabled={resettingRowIds?.has(item.id)}
+                          onClick={() => onRequestResetRow(item)}
+                          title="Reset this row to 0 (password required)"
+                          className="h-7 px-2 text-[11px] font-semibold rounded inline-flex items-center gap-1 border border-red-200 bg-white text-red-600 hover:bg-red-50 hover:border-red-300 transition-colors disabled:opacity-60"
+                        >
+                          {resettingRowIds?.has(item.id) ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <RotateCcw className="w-3 h-3" />
+                          )}
+                          {resettingRowIds?.has(item.id) ? '...' : 'Reset'}
+                        </button>
+                      )}
+                    </td>
+                    <td className="pr-3 pl-1 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => onOpenCountPopup(item)}
-                          className="h-7 px-2.5 text-[11px] font-medium border border-[#3F3F46] bg-[#18181B] rounded text-[#F4F4F5] hover:border-[#F97316] hover:text-[#FB923C] transition-colors"
+                          className="h-7 px-2 text-[11px] font-semibold border border-[#D1D5DB] bg-white rounded text-[#0F172A] hover:border-[#EA580C] hover:text-[#EA580C] transition-colors"
                         >
                           Count
                         </button>
                         <button
                           type="button"
                           onClick={() => onOpenInScanner(item)}
-                          className="p-1 text-[#A1A1AA] hover:text-[#FB923C] rounded hover:bg-[#27272A]"
+                          className="p-1 text-[#64748B] hover:text-[#EA580C] rounded hover:bg-[#FFF7ED]"
                           title="Open in scanner view"
                           aria-label="Open in scanner view"
                         >
@@ -305,7 +389,7 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                           <button
                             type="button"
                             onClick={() => onRevertRow(item.id)}
-                            className="p-1 text-[#A1A1AA] hover:text-red-400 rounded hover:bg-red-950/50"
+                            className="p-1 text-[#64748B] hover:text-red-600 rounded hover:bg-red-50"
                             title="Revert row changes"
                             aria-label="Revert row changes"
                           >
@@ -323,7 +407,7 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
       </div>
 
       {/* Pagination Footer */}
-      <div className="px-4 py-3 border-t border-[#27272A] bg-[#18181B] flex flex-wrap items-center justify-between gap-3 text-xs text-[#A1A1AA]">
+      <div className="px-4 py-3 border-t border-[#E5E7EB] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-3 text-xs text-[#64748B]">
         <div className="flex items-center gap-3">
           <span className="font-mono tabular-nums">
             {sortedItems.length === 0
@@ -340,7 +424,7 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
               setPage(1);
             }}
             aria-label="Rows per page"
-            className="h-7 px-2 border border-[#3F3F46] rounded bg-[#0D0D10] text-[#FAFAFA] text-xs focus:outline-none focus:border-[#F97316]"
+            className="h-7 px-2 border border-[#D1D5DB] rounded bg-white text-[#0F172A] text-xs focus:outline-none focus:border-[#EA580C]"
           >
             {PAGE_SIZE_OPTIONS.map((sz) => (
               <option key={sz} value={sz}>
@@ -355,19 +439,19 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
             type="button"
             disabled={safePage <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="h-7 px-2 border border-[#3F3F46] bg-[#111114] rounded text-[#FAFAFA] disabled:opacity-40 hover:border-[#F97316] inline-flex items-center gap-1"
+            className="h-7 px-2 border border-[#D1D5DB] bg-white rounded text-[#0F172A] disabled:opacity-40 hover:border-[#EA580C] inline-flex items-center gap-1"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
             Prev
           </button>
-          <span className="font-mono tabular-nums px-1 text-[#D4D4D8]">
+          <span className="font-mono tabular-nums px-1 text-[#334155] font-medium">
             {safePage} / {totalPages}
           </span>
           <button
             type="button"
             disabled={safePage >= totalPages}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="h-7 px-2 border border-[#3F3F46] bg-[#111114] rounded text-[#FAFAFA] disabled:opacity-40 hover:border-[#F97316] inline-flex items-center gap-1"
+            className="h-7 px-2 border border-[#D1D5DB] bg-white rounded text-[#0F172A] disabled:opacity-40 hover:border-[#EA580C] inline-flex items-center gap-1"
           >
             Next
             <ChevronRight className="w-3.5 h-3.5" />

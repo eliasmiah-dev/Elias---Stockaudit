@@ -178,7 +178,7 @@ export const CountingModal: React.FC<CountingModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Count ${item.displayName}`}
@@ -186,43 +186,43 @@ export const CountingModal: React.FC<CountingModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-[#111114] border border-[#27272A] rounded-lg w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-xl shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header with Barcode & Name */}
-        <div className="px-6 py-4 border-b border-[#27272A] flex items-start justify-between gap-4">
+        <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#A1A1AA]">
-              <span className="inline-flex items-center gap-1 font-mono font-medium text-[#FAFAFA]">
-                <Barcode className="w-3.5 h-3.5 text-[#F97316]" />
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B]">
+              <span className="inline-flex items-center gap-1 font-mono font-semibold text-[#0F172A]">
+                <Barcode className="w-3.5 h-3.5 text-[#EA580C]" />
                 {item.barcode || 'No barcode'}
               </span>
-              <span aria-hidden="true" className="text-[#3F3F46]">·</span>
+              <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
               <span className="font-mono tabular-nums">Sl #{item.slNo}</span>
-              <span aria-hidden="true" className="text-[#3F3F46]">·</span>
+              <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
               <span>{item.category}</span>
               {positionLabel && (
                 <>
-                  <span aria-hidden="true" className="text-[#3F3F46]">·</span>
-                  <span className="font-mono tabular-nums text-[#FB923C]">
+                  <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+                  <span className="font-mono tabular-nums font-semibold text-[#EA580C]">
                     {positionLabel}
                   </span>
                 </>
               )}
             </div>
-            <h2 className="mt-1.5 font-display text-lg font-semibold text-[#FAFAFA] leading-snug">
+            <h2 className="mt-1.5 font-display text-lg font-bold text-[#0F172A] leading-snug">
               {item.displayName}
             </h2>
-            <p className="mt-0.5 text-xs text-[#71717A] font-mono tabular-nums">
+            <p className="mt-0.5 text-xs text-[#64748B] font-mono tabular-nums">
               Price: {item.salesPrice > 0 ? formatCurrency(item.salesPrice) : '—'} ·
               Current Status:{' '}
               <span
                 className={
                   currentStatus === 'Declined' || currentStatus === 'Short'
-                    ? 'text-red-400 font-medium'
+                    ? 'text-red-700 font-semibold'
                     : currentStatus === 'Over'
-                      ? 'text-amber-400 font-medium'
+                      ? 'text-amber-700 font-semibold'
                       : currentStatus === 'Match'
-                        ? 'text-emerald-400 font-medium'
-                        : 'text-[#D4D4D8] font-medium'
+                        ? 'text-emerald-700 font-semibold'
+                        : 'text-[#334155] font-semibold'
                 }
               >
                 {currentStatus}
@@ -235,7 +235,7 @@ export const CountingModal: React.FC<CountingModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#27272A] shrink-0"
+            className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9] shrink-0"
             aria-label="Close counting popup"
           >
             <X className="w-4 h-4" />
@@ -245,34 +245,34 @@ export const CountingModal: React.FC<CountingModalProps> = ({
         {/* Body */}
         <div className="p-6 overflow-y-auto flex-1 space-y-5">
           {/* Live comparison strip */}
-          <div className="grid grid-cols-3 bg-[#18181B] border border-[#27272A] rounded-lg divide-x divide-[#27272A]">
+          <div className="grid grid-cols-3 bg-[#F8FAFC] border border-[#E5E7EB] rounded-xl divide-x divide-[#E5E7EB]">
             <div className="p-4 text-center">
-              <p className="text-[11px] font-medium text-[#A1A1AA]">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">
                 System On Hand
               </p>
-              <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#FAFAFA]">
+              <p className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#0F172A]">
                 {item.quantityOnHand}
               </p>
             </div>
             <div className="p-4 text-center">
-              <p className="text-[11px] font-medium text-[#A1A1AA]">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">
                 Physical Count
               </p>
-              <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#FB923C]">
+              <p className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#EA580C]">
                 {physicalTotal}
               </p>
             </div>
             <div className="p-4 text-center">
-              <p className="text-[11px] font-medium text-[#A1A1AA]">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">
                 Short / Over
               </p>
               <p
-                className={`mt-1 font-mono tabular-nums text-2xl font-semibold ${
+                className={`mt-1 font-mono tabular-nums text-2xl font-bold ${
                   diff < 0
-                    ? 'text-red-400'
+                    ? 'text-red-700'
                     : diff > 0
-                      ? 'text-amber-400'
-                      : 'text-emerald-400'
+                      ? 'text-amber-700'
+                      : 'text-emerald-700'
                 }`}
               >
                 {diff > 0 ? `+${diff}` : diff}
@@ -283,14 +283,14 @@ export const CountingModal: React.FC<CountingModalProps> = ({
           {/* 4-bucket counting grid */}
           <div>
             <div className="flex items-center justify-between mb-2.5">
-              <p className="text-xs font-medium text-[#A1A1AA]">
+              <p className="text-xs font-semibold text-[#334155]">
                 Count by Location
               </p>
               {physicalTotal !== item.quantityOnHand && (
                 <button
                   type="button"
                   onClick={fillToSystemQty}
-                  className="text-xs font-medium text-[#FB923C] hover:text-[#FDBA74] hover:underline"
+                  className="text-xs font-semibold text-[#EA580C] hover:text-[#C2410C] hover:underline"
                 >
                   Fill exact qty ({item.quantityOnHand})
                 </button>
@@ -302,22 +302,22 @@ export const CountingModal: React.FC<CountingModalProps> = ({
                 return (
                   <div
                     key={key}
-                    className={`p-3.5 rounded-md border ${
+                    className={`p-3.5 rounded-lg border ${
                       isDefault
-                        ? 'border-[#F97316] bg-[#F97316]/10'
-                        : 'border-[#27272A] bg-[#18181B]'
+                        ? 'border-[#F97316] bg-[#FFF7ED]'
+                        : 'border-[#E5E7EB] bg-[#F8FAFC]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <p
-                        className={`text-xs font-medium ${
-                          isDefault ? 'text-[#FB923C]' : 'text-[#A1A1AA]'
+                        className={`text-xs font-semibold ${
+                          isDefault ? 'text-[#C2410C]' : 'text-[#475569]'
                         }`}
                       >
                         {label}
                       </p>
                       {isDefault && (
-                        <span className="text-[10px] font-medium text-[#FB923C]">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-[#EA580C]">
                           Scan ON
                         </span>
                       )}
@@ -327,7 +327,7 @@ export const CountingModal: React.FC<CountingModalProps> = ({
                         type="button"
                         onClick={() => adjustBucket(key, -1)}
                         disabled={counts[key] <= 0}
-                        className="h-10 w-10 flex items-center justify-center border border-[#3F3F46] bg-[#0D0D10] rounded-md text-[#FAFAFA] hover:bg-[#27272A] disabled:opacity-40 shrink-0"
+                        className="h-10 w-10 flex items-center justify-center border border-[#D1D5DB] bg-white rounded-lg text-[#0F172A] hover:bg-[#F1F5F9] disabled:opacity-40 shrink-0"
                         aria-label={`Decrease ${label}`}
                       >
                         <Minus className="w-4 h-4" />
@@ -339,12 +339,12 @@ export const CountingModal: React.FC<CountingModalProps> = ({
                         value={counts[key]}
                         onChange={(e) => setBucket(key, e.target.value)}
                         onFocus={(e) => e.currentTarget.select()}
-                        className="w-full h-10 text-center font-mono tabular-nums text-lg font-semibold border border-[#3F3F46] bg-[#0D0D10] rounded-md text-[#FAFAFA] focus:outline-none focus:border-[#F97316]"
+                        className="w-full h-10 text-center font-mono tabular-nums text-lg font-bold border border-[#D1D5DB] bg-white rounded-lg text-[#0F172A] focus:outline-none focus:border-[#EA580C]"
                       />
                       <button
                         type="button"
                         onClick={() => adjustBucket(key, 1)}
-                        className="h-10 w-10 flex items-center justify-center border border-[#3F3F46] bg-[#0D0D10] rounded-md text-[#FAFAFA] hover:bg-[#27272A] shrink-0"
+                        className="h-10 w-10 flex items-center justify-center border border-[#D1D5DB] bg-white rounded-lg text-[#0F172A] hover:bg-[#F1F5F9] shrink-0"
                         aria-label={`Increase ${label}`}
                       >
                         <Plus className="w-4 h-4" />
@@ -358,15 +358,15 @@ export const CountingModal: React.FC<CountingModalProps> = ({
 
           {/* Decline Reason Input */}
           {showDeclineBox && (
-            <div className="p-4 rounded-md border border-red-500/40 bg-red-950/30 space-y-2.5">
+            <div className="p-4 rounded-lg border border-red-200 bg-red-50 space-y-2.5">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold text-red-400">
+                <p className="text-xs font-semibold text-red-700">
                   Reason for Decline
                 </p>
                 <button
                   type="button"
                   onClick={() => setShowDeclineBox(false)}
-                  className="text-xs text-[#A1A1AA] hover:text-[#FAFAFA]"
+                  className="text-xs text-red-700/80 hover:text-red-900 font-medium"
                 >
                   Hide
                 </button>
@@ -377,10 +377,10 @@ export const CountingModal: React.FC<CountingModalProps> = ({
                     key={reason}
                     type="button"
                     onClick={() => setDeclineNote(reason)}
-                    className={`px-2.5 py-1 text-xs rounded border transition-colors ${
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors ${
                       declineNote === reason
-                        ? 'border-red-500 bg-red-600 text-white'
-                        : 'border-[#3F3F46] bg-[#0D0D10] text-[#D4D4D8] hover:border-[#52525B]'
+                        ? 'border-red-600 bg-red-600 text-white'
+                        : 'border-red-200 bg-white text-red-800 hover:border-red-400'
                     }`}
                   >
                     {reason}
@@ -392,16 +392,16 @@ export const CountingModal: React.FC<CountingModalProps> = ({
                 value={declineNote}
                 onChange={(e) => setDeclineNote(e.target.value)}
                 placeholder="Optional note (e.g. 2 pcs missing from shelf)"
-                className="w-full h-9 px-3 text-xs border border-[#3F3F46] rounded-md bg-[#0D0D10] text-[#FAFAFA] placeholder:text-[#52525B] focus:outline-none focus:border-red-500"
+                className="w-full h-9 px-3 text-xs border border-red-200 rounded-lg bg-white text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-red-500"
               />
             </div>
           )}
         </div>
 
         {/* Footer Actions: Prev/Next + Auto-Sync + Cancel + Decline + Match */}
-        <div className="px-6 py-4 border-t border-[#27272A] bg-[#18181B] flex flex-col gap-3">
+        <div className="px-6 py-4 border-t border-[#E5E7EB] bg-[#F8FAFC] flex flex-col gap-3">
           {onToggleAutoSync && (
-            <div className="flex items-center justify-between text-xs text-[#A1A1AA]">
+            <div className="flex items-center justify-between text-xs text-[#64748B]">
               <button
                 type="button"
                 role="switch"
@@ -413,12 +413,12 @@ export const CountingModal: React.FC<CountingModalProps> = ({
                 <span
                   className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
                     autoSyncEnabled && canAutoSync
-                      ? 'bg-[#F97316]'
-                      : 'bg-[#3F3F46]'
+                      ? 'bg-[#EA580C]'
+                      : 'bg-[#CBD5E1]'
                   }`}
                 >
                   <span
-                    className={`inline-block h-3 w-3 rounded-full bg-white transition-transform ${
+                    className={`inline-block h-3 w-3 rounded-full bg-white shadow-sm transition-transform ${
                       autoSyncEnabled && canAutoSync
                         ? 'translate-x-3.5'
                         : 'translate-x-0.5'
@@ -427,7 +427,9 @@ export const CountingModal: React.FC<CountingModalProps> = ({
                 </span>
                 <span
                   className={
-                    autoSyncEnabled && canAutoSync ? 'text-[#FB923C]' : ''
+                    autoSyncEnabled && canAutoSync
+                      ? 'text-[#C2410C] font-semibold'
+                      : ''
                   }
                 >
                   {!canAutoSync
@@ -444,7 +446,7 @@ export const CountingModal: React.FC<CountingModalProps> = ({
                     onCancelItem(item.id);
                     onClose();
                   }}
-                  className="text-xs font-medium text-[#A1A1AA] hover:text-red-400 inline-flex items-center gap-1"
+                  className="text-xs font-medium text-[#64748B] hover:text-red-700 inline-flex items-center gap-1"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   {autoSyncEnabled && canAutoSync
@@ -461,7 +463,7 @@ export const CountingModal: React.FC<CountingModalProps> = ({
                 type="button"
                 disabled={!canPrev || !onPrev}
                 onClick={onPrev}
-                className="h-10 px-2.5 border border-[#3F3F46] bg-[#111114] rounded-md text-xs font-medium text-[#FAFAFA] hover:border-[#F97316] disabled:opacity-40 inline-flex items-center gap-1"
+                className="h-10 px-3 border border-[#D1D5DB] bg-white rounded-lg text-xs font-medium text-[#334155] hover:border-[#EA580C] hover:text-[#C2410C] disabled:opacity-40 inline-flex items-center gap-1"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 Prev
@@ -470,7 +472,7 @@ export const CountingModal: React.FC<CountingModalProps> = ({
                 type="button"
                 disabled={!canNext || !onNext}
                 onClick={onNext}
-                className="h-10 px-2.5 border border-[#3F3F46] bg-[#111114] rounded-md text-xs font-medium text-[#FAFAFA] hover:border-[#F97316] disabled:opacity-40 inline-flex items-center gap-1"
+                className="h-10 px-3 border border-[#D1D5DB] bg-white rounded-lg text-xs font-medium text-[#334155] hover:border-[#EA580C] hover:text-[#C2410C] disabled:opacity-40 inline-flex items-center gap-1"
               >
                 Next
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -481,7 +483,7 @@ export const CountingModal: React.FC<CountingModalProps> = ({
               <button
                 type="button"
                 onClick={handleDeclineSubmit}
-                className="h-10 px-4 text-xs font-semibold rounded-md border border-red-500/60 bg-red-950/40 text-red-400 hover:bg-red-950/70 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="h-10 px-4 text-xs font-semibold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <XCircle className="w-4 h-4" />
                 {showDeclineBox ? 'Confirm Decline' : 'Decline'}
@@ -489,7 +491,7 @@ export const CountingModal: React.FC<CountingModalProps> = ({
               <button
                 type="button"
                 onClick={handleMatchClick}
-                className="h-10 px-5 text-xs font-semibold rounded-md bg-emerald-600 text-white hover:bg-emerald-500 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="h-10 px-5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Check className="w-4 h-4" />
                 {physicalTotal === item.quantityOnHand

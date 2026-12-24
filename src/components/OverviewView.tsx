@@ -80,191 +80,200 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   }, [items]);
 
   const locationRows = [
-    { label: 'Store Stock', value: metrics.storeStockTotal },
-    { label: 'Display', value: metrics.displayTotal },
-    { label: 'Display Shelf', value: metrics.displayShelfTotal },
-    { label: 'Reject', value: metrics.rejectTotal },
+    { label: 'Store Stock', value: metrics.storeStockTotal, isReject: false },
+    { label: 'Display', value: metrics.displayTotal, isReject: false },
+    { label: 'Display Shelf', value: metrics.displayShelfTotal, isReject: false },
+    { label: 'Reject', value: metrics.rejectTotal, isReject: true },
   ];
   const maxLocation = Math.max(1, ...locationRows.map((r) => r.value));
 
+  // Semi-circle gauge arc math (180deg)
+  const clampedPct = Math.max(0, Math.min(100, metrics.completionPercent));
+  const radius = 68;
+  const circumference = Math.PI * radius;
+  const dashOffset = circumference * (1 - clampedPct / 100);
+
   return (
-    <div className="space-y-6">
-      {/* Primary KPI strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-6 bg-[#111114] border border-[#27272A] rounded-lg divide-y lg:divide-y-0 lg:divide-x divide-[#27272A]">
-        <div className="p-5">
-          <p className="text-xs font-medium text-[#A1A1AA]">Total SKUs</p>
-          <p className="mt-2 font-mono tabular-nums text-2xl font-semibold text-[#FAFAFA]">
+    <div className="space-y-5">
+      {/* Executive 5-Card KPI Row (matching reference style) */}
+      <section className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+            Total SKUs
+          </p>
+          <p className="mt-2 font-mono tabular-nums text-2xl font-bold text-[#0F172A]">
             {formatNumber(metrics.totalSkus)}
           </p>
-          <p className="mt-1 text-xs text-[#71717A] font-mono tabular-nums">
-            {formatNumber(metrics.activeSkusWithStock)} in stock
-          </p>
+          <div className="mt-2 flex items-center gap-2 text-xs">
+            <span className="px-1.5 py-0.5 rounded bg-[#FFF7ED] text-[#C2410C] font-mono tabular-nums font-medium">
+              {formatNumber(metrics.activeSkusWithStock)} active
+            </span>
+          </div>
         </div>
 
-        <div className="p-5">
-          <p className="text-xs font-medium text-[#A1A1AA]">Qty On Hand</p>
-          <p className="mt-2 font-mono tabular-nums text-2xl font-semibold text-[#FAFAFA]">
+        <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+            Qty On Hand
+          </p>
+          <p className="mt-2 font-mono tabular-nums text-2xl font-bold text-[#0F172A]">
             {formatNumber(metrics.totalOnHandQty)}
           </p>
-          <p className="mt-1 text-xs text-[#71717A] font-mono tabular-nums">
+          <p className="mt-2 text-xs text-[#64748B] font-mono tabular-nums">
             {formatCurrency(metrics.systemInventoryValue)}
           </p>
         </div>
 
-        <div className="p-5">
-          <p className="text-xs font-medium text-[#A1A1AA]">Physical Count</p>
-          <p className="mt-2 font-mono tabular-nums text-2xl font-semibold text-[#FB923C]">
+        <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+            Physical Count
+          </p>
+          <p className="mt-2 font-mono tabular-nums text-2xl font-bold text-[#EA580C]">
             {formatNumber(metrics.totalPhysicalQty)}
           </p>
-          <p className="mt-1 text-xs text-[#71717A] font-mono tabular-nums">
-            {formatNumber(metrics.countedSkus)} SKUs counted
-          </p>
+          <div className="mt-2 flex items-center gap-2 text-xs">
+            <span className="px-1.5 py-0.5 rounded bg-[#FFF7ED] text-[#C2410C] font-mono tabular-nums font-medium">
+              {formatNumber(metrics.countedSkus)} counted
+            </span>
+          </div>
         </div>
 
-        <div className="p-5">
-          <p className="text-xs font-medium text-[#A1A1AA]">Net Short / Over</p>
+        <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+            Net Short / Over
+          </p>
           <p
-            className={`mt-2 font-mono tabular-nums text-2xl font-semibold ${
+            className={`mt-2 font-mono tabular-nums text-2xl font-bold ${
               metrics.netShortOverQty < 0
-                ? 'text-red-400'
+                ? 'text-red-600'
                 : metrics.netShortOverQty > 0
-                  ? 'text-amber-400'
-                  : 'text-emerald-400'
+                  ? 'text-amber-600'
+                  : 'text-[#0F172A]'
             }`}
           >
             {metrics.netShortOverQty > 0
               ? `+${formatNumber(metrics.netShortOverQty)}`
               : formatNumber(metrics.netShortOverQty)}
           </p>
-          <p className="mt-1 text-xs text-[#71717A] font-mono tabular-nums">
+          <p className="mt-2 text-xs text-[#64748B] font-mono tabular-nums">
             -{formatNumber(metrics.totalShortUnits)} short · +
             {formatNumber(metrics.totalOverUnits)} over
           </p>
         </div>
 
-        <div className="p-5">
-          <p className="text-xs font-medium text-[#A1A1AA]">Variance Value</p>
+        <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] col-span-2 lg:col-span-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+            Variance Value
+          </p>
           <p
-            className={`mt-2 font-mono tabular-nums text-xl font-semibold ${
+            className={`mt-2 font-mono tabular-nums text-xl font-bold ${
               metrics.netVarianceValue < 0
-                ? 'text-red-400'
+                ? 'text-red-600'
                 : metrics.netVarianceValue > 0
-                  ? 'text-amber-400'
-                  : 'text-emerald-400'
+                  ? 'text-amber-600'
+                  : 'text-[#0F172A]'
             }`}
           >
             {formatCurrency(metrics.netVarianceValue)}
           </p>
-          <p className="mt-1 text-xs text-[#71717A] font-mono tabular-nums">
+          <p className="mt-2 text-xs text-[#64748B] font-mono tabular-nums">
             At retail price
-          </p>
-        </div>
-
-        <div className="p-5">
-          <p className="text-xs font-medium text-[#A1A1AA]">Audit Progress</p>
-          <p className="mt-2 font-mono tabular-nums text-2xl font-semibold text-[#F97316]">
-            {metrics.completionPercent}%
-          </p>
-          <p className="mt-1 text-xs text-[#71717A] font-mono tabular-nums">
-            {formatNumber(metrics.matchedSkus)} matched
           </p>
         </div>
       </section>
 
-      {/* Progress & Location Distribution */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <section className="lg:col-span-7 bg-[#111114] border border-[#27272A] rounded-lg p-6 flex flex-col justify-between">
+      {/* Gauge Card + Horizontal Location Funnel (matching reference middle row) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Audit Progress Semi-Circle Gauge */}
+        <section className="lg:col-span-5 bg-white border border-[#E5E7EB] rounded-xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <h2 className="font-display text-sm font-semibold text-[#FAFAFA]">
-                  Reconciliation Progress
-                </h2>
-                <p className="text-xs text-[#A1A1AA] mt-0.5">
-                  Tracked across active stock SKUs
-                </p>
-              </div>
-              <span className="font-mono tabular-nums text-sm font-semibold text-[#FB923C]">
-                {metrics.completionPercent}%
-              </span>
+            <h2 className="font-display text-sm font-bold text-[#0F172A]">
+              Audit Progress
+            </h2>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              Completion across active stock SKUs
+            </p>
+
+            <div className="mt-4 flex flex-col items-center justify-center">
+              <svg
+                viewBox="0 0 180 102"
+                className="w-52 h-28 overflow-visible"
+                aria-label={`Audit completion ${clampedPct}%`}
+              >
+                <path
+                  d="M 22 90 A 68 68 0 0 1 158 90"
+                  fill="none"
+                  stroke="#E5E7EB"
+                  strokeWidth="14"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 22 90 A 68 68 0 0 1 158 90"
+                  fill="none"
+                  stroke="#F97316"
+                  strokeWidth="14"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                  className="transition-[stroke-dashoffset] duration-500"
+                />
+                <text
+                  x="90"
+                  y="74"
+                  textAnchor="middle"
+                  className="fill-[#0F172A] font-mono font-bold text-[26px]"
+                >
+                  {clampedPct}%
+                </text>
+                <text
+                  x="90"
+                  y="92"
+                  textAnchor="middle"
+                  className="fill-[#64748B] text-[9px] font-semibold uppercase tracking-widest"
+                >
+                  Completed
+                </text>
+              </svg>
             </div>
 
-            <div className="mt-4 h-2.5 w-full bg-[#27272A] rounded-sm overflow-hidden">
-              <div
-                className="h-full bg-[#F97316] transition-[width] duration-300"
-                style={{ width: `${metrics.completionPercent}%` }}
-              />
-            </div>
-
-            <div className="mt-5 grid grid-cols-2 sm:grid-cols-5 gap-4 pt-5 border-t border-[#1F1F23]">
+            <div className="mt-4 grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => onNavigate('grid', 'matched')}
-                className="text-left group"
+                className="rounded-lg bg-[#F8FAFC] border border-[#E5E7EB] p-3 text-left hover:border-[#FDBA74] transition-colors"
               >
-                <p className="text-xs text-[#A1A1AA] group-hover:text-[#FAFAFA] transition-colors">
-                  Matched
+                <p className="text-[11px] text-[#64748B] font-medium">
+                  Matched SKUs
                 </p>
-                <p className="mt-1 font-mono tabular-nums text-lg font-semibold text-emerald-400">
+                <p className="mt-1 font-mono tabular-nums text-base font-bold text-[#0F172A]">
                   {formatNumber(metrics.matchedSkus)}
+                </p>
+                <p className="text-[11px] font-medium text-[#EA580C]">
+                  View matched
                 </p>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('grid', 'declined')}
-                className="text-left group"
+                className="rounded-lg bg-[#F8FAFC] border border-[#E5E7EB] p-3 text-left hover:border-red-300 transition-colors"
               >
-                <p className="text-xs text-[#A1A1AA] group-hover:text-[#FAFAFA] transition-colors">
-                  Declined
+                <p className="text-[11px] text-[#64748B] font-medium">
+                  Declined SKUs
                 </p>
-                <p className="mt-1 font-mono tabular-nums text-lg font-semibold text-red-400">
+                <p className="mt-1 font-mono tabular-nums text-base font-bold text-red-600">
                   {formatNumber(metrics.declinedSkus)}
                 </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('grid', 'short')}
-                className="text-left group"
-              >
-                <p className="text-xs text-[#A1A1AA] group-hover:text-[#FAFAFA] transition-colors">
-                  Short SKUs
-                </p>
-                <p className="mt-1 font-mono tabular-nums text-lg font-semibold text-red-400">
-                  {formatNumber(metrics.shortSkus)}
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('grid', 'over')}
-                className="text-left group"
-              >
-                <p className="text-xs text-[#A1A1AA] group-hover:text-[#FAFAFA] transition-colors">
-                  Over SKUs
-                </p>
-                <p className="mt-1 font-mono tabular-nums text-lg font-semibold text-amber-400">
-                  {formatNumber(metrics.overSkus)}
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('grid', 'no-barcode')}
-                className="text-left group"
-              >
-                <p className="text-xs text-[#A1A1AA] group-hover:text-[#FAFAFA] transition-colors">
-                  Missing Barcode
-                </p>
-                <p className="mt-1 font-mono tabular-nums text-lg font-semibold text-[#D4D4D8]">
-                  {formatNumber(metrics.noBarcodeSkus)}
+                <p className="text-[11px] font-medium text-red-600">
+                  Needs review
                 </p>
               </button>
             </div>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-[#27272A] flex flex-wrap items-center gap-4">
+          <div className="mt-5 pt-4 border-t border-[#F1F5F9] flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => onNavigate('scan')}
-              className="h-9 px-4 text-xs font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] transition-colors inline-flex items-center gap-1.5"
+              className="h-9 px-4 text-xs font-semibold bg-[#EA580C] text-white rounded-md hover:bg-[#C2410C] transition-colors inline-flex items-center gap-1.5"
             >
               Open Scan &amp; Manual Entry
               <ArrowRight className="w-3.5 h-3.5" />
@@ -272,67 +281,125 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('grid', 'discrepancy')}
-              className="text-xs font-medium text-[#FB923C] hover:text-[#FDBA74] hover:underline"
+              className="text-xs font-semibold text-[#EA580C] hover:text-[#C2410C] hover:underline"
             >
-              Review all discrepancies
+              Review discrepancies
             </button>
           </div>
         </section>
 
-        {/* Physical count by location */}
-        <section className="lg:col-span-5 bg-[#111114] border border-[#27272A] rounded-lg p-6">
-          <h2 className="font-display text-sm font-semibold text-[#FAFAFA]">
-            Counted Stock by Location
-          </h2>
-          <p className="text-xs text-[#A1A1AA] mt-0.5">
-            Total units entered across audit buckets
-          </p>
+        {/* Horizontal Orange Location Funnel (matching reference middle-right) */}
+        <section className="lg:col-span-7 bg-white border border-[#E5E7EB] rounded-xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between">
+          <div>
+            <h2 className="font-display text-sm font-bold text-[#0F172A]">
+              Counted Stock by Location
+            </h2>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              Physical unit distribution across your 4 audit buckets
+            </p>
 
-          <div className="mt-5 space-y-4">
-            {locationRows.map((row) => {
-              const pct =
-                metrics.totalPhysicalQty > 0
-                  ? Math.round((row.value / maxLocation) * 100)
-                  : 0;
-              return (
-                <div key={row.label}>
-                  <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="font-medium text-[#E4E4E7]">
+            <div className="mt-6 space-y-4">
+              {locationRows.map((row) => {
+                const pct =
+                  metrics.totalPhysicalQty > 0
+                    ? Math.round((row.value / maxLocation) * 100)
+                    : 0;
+                const barWidth = row.value > 0 ? Math.max(pct, 10) : 0;
+                return (
+                  <div
+                    key={row.label}
+                    className="grid grid-cols-12 items-center gap-3"
+                  >
+                    <span className="col-span-3 text-xs font-medium text-[#334155] truncate">
                       {row.label}
                     </span>
-                    <span className="font-mono tabular-nums text-[#A1A1AA]">
-                      {formatNumber(row.value)} units
-                    </span>
+                    <div className="col-span-9 h-7 bg-[#F1F5F9] rounded-md overflow-hidden relative">
+                      {barWidth > 0 && (
+                        <div
+                          className={`h-full rounded-md transition-[width] duration-300 flex items-center px-2.5 ${
+                            row.isReject ? 'bg-red-500' : 'bg-[#F97316]'
+                          }`}
+                          style={{ width: `${barWidth}%` }}
+                        >
+                          {barWidth >= 24 && (
+                            <span className="font-mono tabular-nums text-[11px] font-semibold text-white whitespace-nowrap">
+                              {formatNumber(row.value)} units ({pct}%)
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {barWidth < 24 && (
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 font-mono tabular-nums text-[11px] font-medium text-[#475569]">
+                          {formatNumber(row.value)} units ({pct}%)
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="h-2 w-full bg-[#27272A] rounded-sm overflow-hidden">
-                    <div
-                      className={`h-full transition-[width] duration-300 ${
-                        row.label === 'Reject' ? 'bg-red-500' : 'bg-[#F97316]'
-                      }`}
-                      style={{ width: `${row.value > 0 ? Math.max(pct, 2) : 0}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-6 pt-4 border-t border-[#F1F5F9] grid grid-cols-3 gap-4 text-xs">
+            <button
+              type="button"
+              onClick={() => onNavigate('grid', 'short')}
+              className="text-left group"
+            >
+              <p className="text-[#64748B] group-hover:text-[#0F172A]">
+                Short SKUs
+              </p>
+              <p className="mt-0.5 font-mono tabular-nums text-base font-bold text-red-600">
+                {formatNumber(metrics.shortSkus)}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('grid', 'over')}
+              className="text-left group"
+            >
+              <p className="text-[#64748B] group-hover:text-[#0F172A]">
+                Over SKUs
+              </p>
+              <p className="mt-0.5 font-mono tabular-nums text-base font-bold text-amber-600">
+                {formatNumber(metrics.overSkus)}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('grid', 'no-barcode')}
+              className="text-left group"
+            >
+              <p className="text-[#64748B] group-hover:text-[#0F172A]">
+                Missing Barcode
+              </p>
+              <p className="mt-0.5 font-mono tabular-nums text-base font-bold text-[#334155]">
+                {formatNumber(metrics.noBarcodeSkus)}
+              </p>
+            </button>
           </div>
         </section>
       </div>
 
-      {/* Category Breakdown + Top Discrepancies */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <section className="lg:col-span-7 bg-[#111114] border border-[#27272A] rounded-lg overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#27272A] flex items-center justify-between">
-            <h2 className="font-display text-sm font-semibold text-[#FAFAFA]">
-              Stock by Product Category
-            </h2>
-            <span className="text-xs text-[#A1A1AA] font-mono tabular-nums">
+      {/* Category Breakdown + Largest Discrepancies (matching reference bottom row) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <section className="lg:col-span-7 bg-white border border-[#E5E7EB] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
+            <div>
+              <h2 className="font-display text-sm font-bold text-[#0F172A]">
+                Stock by Product Category
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Click any category to filter the Audit Grid
+              </p>
+            </div>
+            <span className="text-xs text-[#64748B] font-mono tabular-nums">
               {categoryBreakdown.length} categories
             </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs border-collapse">
-              <thead className="bg-[#18181B] border-b border-[#27272A] text-[#A1A1AA] font-medium">
+              <thead className="bg-[#F8FAFC] border-b border-[#E5E7EB] text-[#64748B] uppercase tracking-wider text-[10px] font-semibold">
                 <tr>
                   <th className="py-2.5 px-6 text-left">Category</th>
                   <th className="py-2.5 px-3 text-right">SKUs</th>
@@ -341,37 +408,52 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <th className="py-2.5 px-6 text-right">Short / Over</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#1F1F23]">
+              <tbody className="divide-y divide-[#F1F5F9]">
                 {categoryBreakdown.map((cat) => {
                   const net = cat.physical - cat.onHand;
                   return (
                     <tr
                       key={cat.category}
                       onClick={() => onNavigate('grid', 'all', cat.category)}
-                      className="hover:bg-[#18181B] cursor-pointer transition-colors"
+                      className="hover:bg-[#FFF7ED]/60 cursor-pointer transition-colors"
                     >
-                      <td className="py-2.5 px-6 font-medium text-[#F4F4F5] whitespace-nowrap">
-                        {cat.category}
+                      <td className="py-2.5 px-6 font-medium text-[#0F172A] whitespace-nowrap">
+                        <span className="inline-flex items-center gap-2">
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              net < 0
+                                ? 'bg-red-500'
+                                : net > 0
+                                  ? 'bg-amber-500'
+                                  : 'bg-[#F97316]'
+                            }`}
+                          />
+                          {cat.category}
+                        </span>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#A1A1AA]">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#64748B]">
                         {formatNumber(cat.skus)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#E4E4E7]">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#334155]">
                         {formatNumber(cat.onHand)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#E4E4E7]">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#334155]">
                         {formatNumber(cat.physical)}
                       </td>
-                      <td
-                        className={`py-2.5 px-6 text-right font-mono tabular-nums font-medium ${
-                          net < 0
-                            ? 'text-red-400'
-                            : net > 0
-                              ? 'text-amber-400'
-                              : 'text-emerald-400'
-                        }`}
-                      >
-                        {net > 0 ? `+${formatNumber(net)}` : formatNumber(net)}
+                      <td className="py-2.5 px-6 text-right">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded font-mono tabular-nums font-semibold ${
+                            net < 0
+                              ? 'bg-red-50 text-red-700'
+                              : net > 0
+                                ? 'bg-amber-50 text-amber-700'
+                                : 'bg-[#FFF7ED] text-[#C2410C]'
+                          }`}
+                        >
+                          {net > 0
+                            ? `+${formatNumber(net)}`
+                            : formatNumber(net)}
+                        </span>
                       </td>
                     </tr>
                   );
@@ -381,30 +463,35 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         </section>
 
-        <section className="lg:col-span-5 bg-[#111114] border border-[#27272A] rounded-lg overflow-hidden flex flex-col">
-          <div className="px-6 py-4 border-b border-[#27272A] flex items-center justify-between">
-            <h2 className="font-display text-sm font-semibold text-[#FAFAFA]">
-              Largest Discrepancies
-            </h2>
+        <section className="lg:col-span-5 bg-white border border-[#E5E7EB] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col">
+          <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
+            <div>
+              <h2 className="font-display text-sm font-bold text-[#0F172A]">
+                Largest Discrepancies
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Top variances needing attention
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => onNavigate('discrepancies')}
-              className="text-xs font-medium text-[#FB923C] hover:text-[#FDBA74] hover:underline"
+              className="text-xs font-semibold text-[#EA580C] hover:text-[#C2410C] hover:underline"
             >
               View all
             </button>
           </div>
           {topDiscrepancies.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center px-6 py-12 text-center">
-              <p className="text-sm font-medium text-emerald-400">
+              <p className="text-sm font-semibold text-[#EA580C]">
                 All quantities balanced
               </p>
-              <p className="text-xs text-[#A1A1AA] mt-1">
+              <p className="text-xs text-[#64748B] mt-1">
                 No Short or Over items found in the loaded sheet.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-[#1F1F23]">
+            <div className="divide-y divide-[#F1F5F9]">
               {topDiscrepancies.map((item) => {
                 const diff = getShortOver(item);
                 const physical = getPhysicalTotal(item);
@@ -413,20 +500,22 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => onInspectItem(item)}
-                    className="w-full px-6 py-3 flex items-center justify-between gap-4 text-left hover:bg-[#18181B] transition-colors"
+                    className="w-full px-6 py-3 flex items-center justify-between gap-4 text-left hover:bg-[#FFF7ED]/50 transition-colors"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-[#F4F4F5] truncate">
+                      <p className="text-xs font-medium text-[#0F172A] truncate">
                         {item.displayName}
                       </p>
-                      <p className="text-[11px] font-mono text-[#71717A] mt-0.5 tabular-nums">
+                      <p className="text-[11px] font-mono text-[#64748B] mt-0.5 tabular-nums">
                         {item.barcode || 'No barcode'} · System{' '}
                         {item.quantityOnHand} / Count {physical}
                       </p>
                     </div>
                     <span
-                      className={`font-mono tabular-nums text-xs font-semibold shrink-0 ${
-                        diff < 0 ? 'text-red-400' : 'text-amber-400'
+                      className={`px-2 py-0.5 rounded font-mono tabular-nums text-xs font-semibold shrink-0 ${
+                        diff < 0
+                          ? 'bg-red-50 text-red-700'
+                          : 'bg-amber-50 text-amber-700'
                       }`}
                     >
                       {diff > 0 ? `+${diff}` : diff}

@@ -112,9 +112,9 @@ export default function App() {
 
   if (isCheckingAuth) {
     return (
-      <div className="min-h-screen bg-[#09090B] flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-6 h-6 text-[#F97316] animate-spin" />
-        <p className="text-xs text-[#A1A1AA]">Checking Google session...</p>
+      <div className="min-h-screen bg-[#F6F7F8] flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-6 h-6 text-[#EA580C] animate-spin" />
+        <p className="text-xs text-[#64748B]">Checking Google session...</p>
       </div>
     );
   }

@@ -20,7 +20,8 @@ import {
   Loader2,
   Lock,
   Unlock,
-  FileText,
+  KeyRound,
+  RotateCcw,
 } from 'lucide-react';
 import {
   ActiveView,
@@ -34,6 +35,7 @@ import {
   ScanLogEntry,
   StockBucket,
   getAuditStatus,
+  getPhysicalTotal,
   getShortOver,
 } from '../types/inventory';
 import {
@@ -57,12 +59,18 @@ import {
 import { OverviewView } from './OverviewView';
 import { InventoryTable } from './InventoryTable';
 import { BarcodeScannerView } from './BarcodeScannerView';
+import { ScannedSkusList } from './ScannedSkusList';
 import { SheetPickerModal } from './SheetPickerModal';
 import { ColumnMapModal } from './ColumnMapModal';
 import { SyncConfirmModal } from './SyncConfirmModal';
 import { SheetLockModal } from './SheetLockModal';
 import { CountingModal } from './CountingModal';
 import { AutoSyncConfirmModal } from './AutoSyncConfirmModal';
+import { ResetPasswordModal } from './ResetPasswordModal';
+import {
+  PasswordSettingsModal,
+  PasswordSettingsTab,
+} from './PasswordSettingsModal';
 
 const SCAN_BUCKET_STORAGE_KEY = 'stockaudit_scan_bucket_v1';
 const ACTIVE_SHEET_STORAGE_KEY = 'stockaudit_active_sheet_v1';
@@ -220,6 +228,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
     'idle' | 'syncing' | 'saved' | 'error'
   >('idle');
   const [autoSyncMessage, setAutoSyncMessage] = useState<string | null>(null);
+  const [savingRowIds, setSavingRowIds] = useState<Set<string>>(() => new Set());
+  const [resetTargetItem, setResetTargetItem] = useState<InventoryItem | null>(
+    null
+  );
+  const [resetPasswordModalOpen, setResetPasswordModalOpen] = useState(false);
+  const [resetAllModalOpen, setResetAllModalOpen] = useState(false);
+  const [passwordSettingsOpen, setPasswordSettingsOpen] = useState(false);
+  const [passwordSettingsTab, setPasswordSettingsTab] =
+    useState<PasswordSettingsTab>('reset');
+  const [resettingRowIds, setResettingRowIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [isResettingAll, setIsResettingAll] = useState(false);
 
   const latestItemsRef = useRef<InventoryItem[]>(items);
   latestItemsRef.current = items;
@@ -236,13 +257,75 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [toast, setToast] = useState<{
     kind: 'success' | 'error';
     message: string;
+    shownAt: number;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const [matchPopup, setMatchPopup] = useState<{
+    id: string;
+    name: string;
+    barcode: string;
+    slNo: string;
+    qty: number;
+    onHand: number;
+    shownAt: number;
+  } | null>(null);
+  const matchPopupTimerRef = useRef<number | null>(null);
+
+  const [declinePopup, setDeclinePopup] = useState<{
+    id: string;
+    name: string;
+    barcode: string;
+    slNo: string;
+    qty: number;
+    onHand: number;
+    note: string;
   } | null>(null);
 
+  const showMatchPopup = (item: InventoryItem) => {
+    const qty = getPhysicalTotal(item);
+    const payload = {
+      id: item.id,
+      name: item.displayName,
+      barcode: item.barcode,
+      slNo: item.slNo,
+      qty,
+      onHand: item.quantityOnHand,
+      shownAt: Date.now(),
+    };
+    setMatchPopup(payload);
+    if (matchPopupTimerRef.current !== null) {
+      window.clearTimeout(matchPopupTimerRef.current);
+    }
+    matchPopupTimerRef.current = window.setTimeout(() => {
+      setMatchPopup((curr) =>
+        curr?.shownAt === payload.shownAt ? null : curr
+      );
+      matchPopupTimerRef.current = null;
+    }, 4000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (matchPopupTimerRef.current !== null) {
+        window.clearTimeout(matchPopupTimerRef.current);
+      }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const showToast = (kind: 'success' | 'error', message: string) => {
-    setToast({ kind, message });
-    window.setTimeout(() => {
-      setToast((curr) => (curr?.message === message ? null : curr));
-    }, 5000);
+    const payload = { kind, message, shownAt: Date.now() };
+    setToast(payload);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((curr) => (curr?.shownAt === payload.shownAt ? null : curr));
+      toastTimerRef.current = null;
+    }, 3800);
   };
 
   const metrics = useMemo(() => computeAuditMetrics(items), [items]);
@@ -254,6 +337,24 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }, [items]);
 
   const dirtyItems = useMemo(() => items.filter((i) => i.isDirty), [items]);
+
+  const resettableItems = useMemo(
+    () =>
+      items.filter(
+        (i) =>
+          i.storeStock > 0 ||
+          i.display > 0 ||
+          i.displayShelf > 0 ||
+          i.reject > 0 ||
+          (i.sheetPhysicalStock !== null && i.sheetPhysicalStock !== 0) ||
+          i.hasCountInput ||
+          i.auditDecision !== 'none' ||
+          i.declineNote.trim() !== '' ||
+          i.sessionChanged ||
+          i.isDirty
+      ),
+    [items]
+  );
 
   const protectedFormulaLabels = useMemo(() => {
     if (!source) return [] as string[];
@@ -797,6 +898,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
     latestItemsRef.current = nextItems;
     setItems(nextItems);
+    if (
+      getAuditStatus(updatedItem) === 'Match' &&
+      getAuditStatus(current) !== 'Match'
+    ) {
+      showMatchPopup(updatedItem);
+    }
     scheduleAutoSync([itemId], false);
   };
 
@@ -850,6 +957,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
     latestItemsRef.current = nextItems;
     setItems(nextItems);
+    if (
+      getAuditStatus(updatedItem) === 'Match' &&
+      getAuditStatus(target) !== 'Match'
+    ) {
+      showMatchPopup(updatedItem);
+    }
     scheduleAutoSync([itemId], true);
   };
 
@@ -883,6 +996,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
     latestItemsRef.current = nextItems;
     setItems(nextItems);
+    if (
+      getAuditStatus(updatedItem) === 'Match' &&
+      getAuditStatus(current) !== 'Match'
+    ) {
+      showMatchPopup(updatedItem);
+    }
     scheduleAutoSync([entry.itemId], true);
   };
 
@@ -992,6 +1111,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     applyDecision(itemId, counts, 'matched', '');
     const target = latestItemsRef.current.find((i) => i.id === itemId);
     if (target) {
+      showMatchPopup(target);
       showToast('success', `Matched: ${target.displayName}`);
     }
   };
@@ -1004,10 +1124,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
     applyDecision(itemId, counts, 'declined', note);
     const target = latestItemsRef.current.find((i) => i.id === itemId);
     if (target) {
-      showToast(
-        'error',
-        `Declined: ${target.displayName}${note ? ` (${note})` : ''}`
-      );
+      const qty =
+        Math.max(0, Math.floor(counts.storeStock)) +
+        Math.max(0, Math.floor(counts.display)) +
+        Math.max(0, Math.floor(counts.displayShelf)) +
+        Math.max(0, Math.floor(counts.reject));
+      setDeclinePopup({
+        id: target.id,
+        name: target.displayName,
+        barcode: target.barcode,
+        slNo: target.slNo,
+        qty,
+        onHand: target.quantityOnHand,
+        note: note.trim(),
+      });
     }
   };
 
@@ -1076,8 +1206,201 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
     latestItemsRef.current = nextItems;
     setItems(nextItems);
-    scheduleAutoSync([itemId], true);
-    showToast('success', `Saved count: ${target.displayName}`);
+    if (
+      getAuditStatus(updatedItem) === 'Match' &&
+      getAuditStatus(target) !== 'Match'
+    ) {
+      showMatchPopup(updatedItem);
+    }
+    if (latestSourceRef.current?.kind === 'google-sheet') {
+      setSavingRowIds((prev) => new Set(prev).add(itemId));
+      void pushRowsToSheet([updatedItem]).finally(() => {
+        setSavingRowIds((prev) => {
+          const next = new Set(prev);
+          next.delete(itemId);
+          return next;
+        });
+      });
+      showToast('success', `Saved to sheet: ${target.displayName}`);
+    } else {
+      showToast('success', `Saved count: ${target.displayName}`);
+    }
+  };
+
+  const handleSaveRow = (itemId: string) => {
+    const target = latestItemsRef.current.find((i) => i.id === itemId);
+    if (!target) return;
+
+    const nextCounts = {
+      storeStock: target.storeStock,
+      display: target.display,
+      displayShelf: target.displayShelf,
+      reject: target.reject,
+      hasCountInput: true,
+      auditDecision: target.auditDecision,
+      declineNote: target.declineNote,
+    };
+
+    const updatedItem: InventoryItem = {
+      ...target,
+      ...nextCounts,
+      sessionChanged: true,
+      isDirty: checkDirty(target, nextCounts),
+      lastUpdatedAt: Date.now(),
+    };
+
+    const nextItems = latestItemsRef.current.map((item) =>
+      item.id === itemId ? updatedItem : item
+    );
+    latestItemsRef.current = nextItems;
+    setItems(nextItems);
+    pendingAutoSyncIdsRef.current.delete(itemId);
+
+    if (
+      getAuditStatus(updatedItem) === 'Match' &&
+      getAuditStatus(target) !== 'Match'
+    ) {
+      showMatchPopup(updatedItem);
+    }
+
+    if (latestSourceRef.current?.kind === 'google-sheet') {
+      setSavingRowIds((prev) => new Set(prev).add(itemId));
+      void pushRowsToSheet([updatedItem]).finally(() => {
+        setSavingRowIds((prev) => {
+          const next = new Set(prev);
+          next.delete(itemId);
+          return next;
+        });
+      });
+      showToast('success', `Saved to sheet: ${target.displayName}`);
+    } else {
+      showToast('success', `Saved: ${target.displayName}`);
+    }
+  };
+
+  const handleResetRow = (itemId: string) => {
+    const target = latestItemsRef.current.find((i) => i.id === itemId);
+    if (!target) return;
+
+    const freshBaseline = {
+      storeStock: 0,
+      display: 0,
+      displayShelf: 0,
+      reject: 0,
+      hasCountInput: false,
+      sheetPhysicalStock: null as number | null,
+      auditDecision: 'none' as AuditDecision,
+      declineNote: '',
+    };
+
+    const resetItem: InventoryItem = {
+      ...target,
+      ...freshBaseline,
+      sheetStatus: 'Pending',
+      initialBaseline: freshBaseline,
+      sessionChanged: false,
+      isDirty: checkDirtySnapshot(target.original, freshBaseline),
+      lastUpdatedAt: null,
+    };
+
+    const nextItems = latestItemsRef.current.map((item) =>
+      item.id === itemId ? resetItem : item
+    );
+    latestItemsRef.current = nextItems;
+    setItems(nextItems);
+    setScanLog((prev) => prev.filter((entry) => entry.itemId !== itemId));
+    setMatchPopup((curr) => (curr?.id === itemId ? null : curr));
+    pendingAutoSyncIdsRef.current.delete(itemId);
+
+    if (latestSourceRef.current?.kind === 'google-sheet') {
+      setResettingRowIds((prev) => new Set(prev).add(itemId));
+      void pushRowsToSheet([resetItem], { isCancel: true }).finally(() => {
+        setResettingRowIds((prev) => {
+          const next = new Set(prev);
+          next.delete(itemId);
+          return next;
+        });
+      });
+      showToast('success', `Reset fresh & synced to sheet: ${target.displayName}`);
+    } else {
+      showToast('success', `Reset fresh to 0: ${target.displayName}`);
+    }
+  };
+
+  const handleResetAll = () => {
+    const currentItems = latestItemsRef.current;
+    const rowsToReset: InventoryItem[] = [];
+    const freshBaseline = {
+      storeStock: 0,
+      display: 0,
+      displayShelf: 0,
+      reject: 0,
+      hasCountInput: false,
+      sheetPhysicalStock: null as number | null,
+      auditDecision: 'none' as AuditDecision,
+      declineNote: '',
+    };
+
+    const nextItems = currentItems.map((item) => {
+      const needsReset =
+        item.storeStock > 0 ||
+        item.display > 0 ||
+        item.displayShelf > 0 ||
+        item.reject > 0 ||
+        (item.sheetPhysicalStock !== null && item.sheetPhysicalStock !== 0) ||
+        item.hasCountInput ||
+        item.auditDecision !== 'none' ||
+        item.declineNote.trim() !== '' ||
+        item.sessionChanged ||
+        item.isDirty;
+
+      if (!needsReset) return item;
+
+      const resetItem: InventoryItem = {
+        ...item,
+        ...freshBaseline,
+        sheetStatus: 'Pending',
+        initialBaseline: freshBaseline,
+        sessionChanged: false,
+        isDirty: checkDirtySnapshot(item.original, freshBaseline),
+        lastUpdatedAt: null,
+      };
+      rowsToReset.push(resetItem);
+      return resetItem;
+    });
+
+    if (rowsToReset.length === 0) {
+      showToast('success', 'All items are already fresh at 0.');
+      return;
+    }
+
+    latestItemsRef.current = nextItems;
+    setItems(nextItems);
+    setScanLog([]);
+    setMatchPopup(null);
+    setFocusedItemId(null);
+    setCountingItemId(null);
+    pendingAutoSyncIdsRef.current.clear();
+    if (autoSyncTimerRef.current !== null) {
+      window.clearTimeout(autoSyncTimerRef.current);
+      autoSyncTimerRef.current = null;
+    }
+
+    if (latestSourceRef.current?.kind === 'google-sheet') {
+      setIsResettingAll(true);
+      void pushRowsToSheet(rowsToReset, { isCancel: true }).finally(() => {
+        setIsResettingAll(false);
+      });
+      showToast(
+        'success',
+        `Fresh reset ${rowsToReset.length.toLocaleString()} item(s) to 0 and syncing to Google Sheets.`
+      );
+    } else {
+      showToast(
+        'success',
+        `Fresh reset ${rowsToReset.length.toLocaleString()} item(s) to 0.`
+      );
+    }
   };
 
   const handleQuickMatch = (item: InventoryItem, bucket: StockBucket) => {
@@ -1117,6 +1440,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
     clearLockedSheetConfig();
     setLockedConfig(null);
     showToast('success', 'Sheet unlocked.');
+  };
+
+  const handleUpdateLockPin = (pinHash: string | null) => {
+    if (!lockedConfig) return;
+    const nextCfg: LockedSheetConfig = {
+      ...lockedConfig,
+      pinHash,
+    };
+    saveLockedSheetConfig(nextCfg);
+    setLockedConfig(nextCfg);
+  };
+
+  const openPasswordSettings = (tab: PasswordSettingsTab = 'reset') => {
+    setPasswordSettingsTab(tab);
+    setPasswordSettingsOpen(true);
+    setMobileMenuOpen(false);
   };
 
   const tryOpenSheetPicker = () => {
@@ -1296,17 +1635,34 @@ export const Dashboard: React.FC<DashboardProps> = ({
     },
   ];
 
+  const userInitials = (user.displayName || user.email || 'U')
+    .split(/[\s@]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
+
   const sidebarContent = (
-    <div className="h-full flex flex-col bg-[#111114] border-r border-[#27272A]">
+    <div className="h-full flex flex-col bg-[#14100D] border-r border-[#2A211A]">
       {/* Brand */}
-      <div className="h-16 px-5 border-b border-[#27272A] flex items-center justify-between shrink-0">
-        <span className="font-display text-[17px] font-bold tracking-tight text-[#FAFAFA] whitespace-nowrap">
-          Elias - Stock<span className="text-[#F97316]">Audit</span>
-        </span>
+      <div className="h-16 px-5 border-b border-[#2A211A] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-[#EA580C] text-white flex items-center justify-center shrink-0 font-display font-bold text-sm">
+            S
+          </div>
+          <div className="min-w-0 leading-tight">
+            <span className="font-display text-[15px] font-bold tracking-tight text-white whitespace-nowrap block truncate">
+              Elias - Stock<span className="text-[#FB923C]">Audit</span>
+            </span>
+            <span className="text-[10px] tracking-[0.08em] uppercase text-[#9E958C] block truncate">
+              Inventory Console
+            </span>
+          </div>
+        </div>
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-1.5 text-[#A1A1AA] hover:text-[#FAFAFA]"
+          className="lg:hidden p-1.5 text-[#C7C2BD] hover:text-white rounded-md hover:bg-[#221A14]"
           aria-label="Close navigation"
         >
           <X className="w-4 h-4" />
@@ -1314,8 +1670,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </div>
 
       {/* Primary Nav */}
-      <nav className="p-3 space-y-0.5">
-        <p className="px-3 pt-2 pb-1.5 text-[11px] font-medium text-[#71717A]">
+      <nav className="p-3 space-y-1">
+        <p className="px-3 pt-2 pb-1.5 text-[10px] font-semibold tracking-[0.1em] uppercase text-[#FB923C]">
           Workspace
         </p>
         {navItems.map((nav) => {
@@ -1327,20 +1683,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
               type="button"
               onClick={() => navigate(nav.id)}
               disabled={!source && nav.id !== 'overview'}
-              className={`w-full px-3 py-2 rounded-md text-sm flex items-center justify-between gap-2 transition-colors whitespace-nowrap disabled:opacity-40 ${
+              className={`w-full px-3 py-2.5 rounded-lg text-[13px] flex items-center justify-between gap-2 transition-colors whitespace-nowrap disabled:opacity-40 border ${
                 active
-                  ? 'bg-[#F97316] text-[#09090B] font-semibold'
-                  : 'text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]'
+                  ? 'bg-[#EA580C]/20 text-white border-[#F97316]/35 font-semibold'
+                  : 'border-transparent text-[#C7C2BD] hover:text-white hover:bg-[#221A14] font-medium'
               }`}
             >
               <span className="flex items-center gap-2.5 truncate">
-                <Icon className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    active ? 'text-[#FB923C]' : 'text-[#9E958C]'
+                  }`}
+                  strokeWidth={1.85}
+                />
                 {nav.label}
               </span>
               {nav.count !== undefined && (
                 <span
                   className={`font-mono tabular-nums text-[11px] ${
-                    active ? 'text-[#09090B]/80 font-semibold' : 'text-[#71717A]'
+                    active ? 'text-[#FDBA74] font-semibold' : 'text-[#9E958C]'
                   }`}
                 >
                   {nav.count.toLocaleString()}
@@ -1352,21 +1713,24 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </nav>
 
       {/* Sheet tools */}
-      <div className="px-3 py-2 space-y-0.5 border-t border-[#1F1F23] mt-2">
-        <p className="px-3 pt-2 pb-1.5 text-[11px] font-medium text-[#71717A]">
+      <div className="px-3 py-2 space-y-1 border-t border-[#2A211A] mt-2">
+        <p className="px-3 pt-2 pb-1.5 text-[10px] font-semibold tracking-[0.1em] uppercase text-[#FB923C]">
           Data Source
         </p>
         <button
           type="button"
           onClick={tryOpenSheetPicker}
-          className="w-full px-3 py-2 rounded-md text-sm text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] flex items-center justify-between gap-2 transition-colors whitespace-nowrap"
+          className="w-full px-3 py-2 rounded-lg text-[13px] font-medium text-[#C7C2BD] hover:text-white hover:bg-[#221A14] flex items-center justify-between gap-2 transition-colors whitespace-nowrap"
         >
           <span className="flex items-center gap-2.5 truncate">
-            <FileSpreadsheet className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+            <FileSpreadsheet
+              className="w-4 h-4 shrink-0 text-[#9E958C]"
+              strokeWidth={1.8}
+            />
             {source ? 'Switch Sheet' : 'Select Sheet'}
           </span>
           {lockedConfig && (
-            <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <Lock className="w-3.5 h-3.5 text-[#FB923C] shrink-0" />
           )}
         </button>
         {source && (
@@ -1377,77 +1741,87 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 setLockModalOpen(true);
                 setMobileMenuOpen(false);
               }}
-              className={`w-full px-3 py-2 rounded-md text-sm flex items-center gap-2.5 transition-colors whitespace-nowrap ${
+              className={`w-full px-3 py-2 rounded-lg text-[13px] flex items-center gap-2.5 transition-colors whitespace-nowrap border ${
                 lockedConfig
-                  ? 'text-amber-400 bg-amber-950/40 hover:bg-amber-950/60 font-medium border border-amber-500/30'
-                  : 'text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]'
+                  ? 'text-[#FDBA74] bg-[#EA580C]/15 hover:bg-[#EA580C]/25 font-medium border-[#F97316]/35'
+                  : 'border-transparent font-medium text-[#C7C2BD] hover:text-white hover:bg-[#221A14]'
               }`}
             >
               {lockedConfig ? (
-                <Unlock className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <Unlock className="w-4 h-4 shrink-0 text-[#FB923C]" strokeWidth={1.8} />
               ) : (
-                <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <Lock className="w-4 h-4 shrink-0 text-[#9E958C]" strokeWidth={1.8} />
               )}
               {lockedConfig ? 'Locked · Unlock' : 'Lock Sheet'}
             </button>
             <button
               type="button"
+              onClick={() => openPasswordSettings('reset')}
+              className="w-full px-3 py-2 rounded-lg text-[13px] font-medium text-[#C7C2BD] hover:text-white hover:bg-[#221A14] flex items-center gap-2.5 transition-colors whitespace-nowrap"
+            >
+              <KeyRound
+                className="w-4 h-4 shrink-0 text-[#9E958C]"
+                strokeWidth={1.8}
+              />
+              Password Settings
+            </button>
+            <button
+              type="button"
               onClick={tryOpenColumnMap}
-              className="w-full px-3 py-2 rounded-md text-sm text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] flex items-center justify-between gap-2 transition-colors whitespace-nowrap"
+              className="w-full px-3 py-2 rounded-lg text-[13px] font-medium text-[#C7C2BD] hover:text-white hover:bg-[#221A14] flex items-center justify-between gap-2 transition-colors whitespace-nowrap"
             >
               <span className="flex items-center gap-2.5 truncate">
                 <SlidersHorizontal
-                  className="w-4 h-4 shrink-0"
-                  strokeWidth={1.75}
+                  className="w-4 h-4 shrink-0 text-[#9E958C]"
+                  strokeWidth={1.8}
                 />
                 Column Mapping
               </span>
               {lockedConfig && (
-                <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <Lock className="w-3.5 h-3.5 text-[#FB923C] shrink-0" />
               )}
             </button>
             <button
               type="button"
               onClick={handleExportCsv}
-              className="w-full px-3 py-2 rounded-md text-sm text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] flex items-center gap-2.5 transition-colors whitespace-nowrap"
+              className="w-full px-3 py-2 rounded-lg text-[13px] font-medium text-[#C7C2BD] hover:text-white hover:bg-[#221A14] flex items-center gap-2.5 transition-colors whitespace-nowrap"
             >
-              <Download className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              <Download className="w-4 h-4 shrink-0 text-[#9E958C]" strokeWidth={1.8} />
               Export CSV Report
             </button>
           </>
         )}
-        <a
-          href="/USER_MANUAL.txt"
-          download="Elias-StockAudit-User-Manual.txt"
-          className="w-full px-3 py-2 rounded-md text-sm text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] flex items-center gap-2.5 transition-colors whitespace-nowrap"
-        >
-          <FileText className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-          User Manual (.txt)
-        </a>
       </div>
 
       {/* Account footer */}
-      <div className="mt-auto p-4 border-t border-[#27272A]">
-        <div className="min-w-0 mb-3">
-          <p className="text-xs font-medium text-[#FAFAFA] truncate">
-            {user.displayName || 'Google Account'}
-          </p>
-          <p className="text-[11px] text-[#71717A] truncate">{user.email}</p>
+      <div className="mt-auto p-3 border-t border-[#2A211A]">
+        <div className="p-3 rounded-lg bg-[#1E1712] border border-[#30251C]">
+          <div className="flex items-center gap-2.5 mb-3 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-[#EA580C] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+              {userInitials || 'U'}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-white truncate">
+                {user.displayName || 'Google Account'}
+              </p>
+              <p className="text-[11px] text-[#A89F96] truncate">{user.email}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="w-full h-8 px-3 text-xs font-medium border border-[#3D2F24] bg-[#14100D] rounded-md text-[#E7E2DC] hover:text-white hover:border-[#F97316]/60 inline-flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Sign out
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onSignOut}
-          className="w-full h-8 px-3 text-xs font-medium border border-[#3F3F46] rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] inline-flex items-center justify-center gap-1.5 transition-colors"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          Sign out
-        </button>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-[#F4F4F5] flex">
+    <div className="min-h-screen bg-[#F6F7F8] text-[#0F172A] flex">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen">
         {sidebarContent}
@@ -1458,7 +1832,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="fixed inset-0 z-40 lg:hidden flex">
           <div className="w-64 h-full">{sidebarContent}</div>
           <div
-            className="flex-1 bg-black/70 backdrop-blur-[2px]"
+            className="flex-1 bg-slate-900/50 backdrop-blur-[2px]"
             onClick={() => setMobileMenuOpen(false)}
           />
         </div>
@@ -1467,26 +1841,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar */}
-        <header className="h-16 sticky top-0 z-30 bg-[#111114] border-b border-[#27272A] px-4 lg:px-8 flex items-center justify-between gap-4">
+        <header className="h-16 sticky top-0 z-30 bg-white border-b border-[#E5E7EB] px-4 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 -ml-1 text-[#A1A1AA] hover:text-[#FAFAFA]"
+              className="lg:hidden p-1.5 -ml-1 text-[#64748B] hover:text-[#0F172A] rounded-md hover:bg-[#F1F5F9]"
               aria-label="Open navigation"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-[#A1A1AA] truncate max-w-[200px] sm:max-w-xs">
+              <span className="text-[#64748B] truncate max-w-[200px] sm:max-w-xs">
                 {source ? source.spreadsheetName : 'No sheet selected'}
               </span>
               {source && (
                 <>
-                  <span className="text-[#52525B]" aria-hidden="true">
+                  <span className="text-[#CBD5E1]" aria-hidden="true">
                     /
                   </span>
-                  <span className="font-medium text-[#FAFAFA] truncate">
+                  <span className="font-semibold text-[#0F172A] truncate">
                     {source.sheetTitle}
                   </span>
                 </>
@@ -1496,7 +1870,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   href={source.webViewLink}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-[#71717A] hover:text-[#FB923C] ml-0.5 shrink-0 transition-colors"
+                  className="text-[#94A3B8] hover:text-[#EA580C] ml-0.5 shrink-0 transition-colors"
                   title="Open in Google Sheets"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -1505,15 +1879,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {source && (
               <button
                 type="button"
                 onClick={() => setLockModalOpen(true)}
-                className={`h-9 px-3 text-xs font-medium border rounded-md inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                className={`h-9 px-3 text-xs font-medium border rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                   lockedConfig
-                    ? 'border-amber-500/50 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60'
-                    : 'border-[#3F3F46] bg-[#18181B] text-[#E4E4E7] hover:text-[#FAFAFA] hover:border-[#52525B]'
+                    ? 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C] hover:bg-[#FFEDD5]'
+                    : 'border-[#D1D5DB] bg-white text-[#334155] hover:bg-[#F8FAFC]'
                 }`}
               >
                 <Lock className="w-3.5 h-3.5" />
@@ -1530,20 +1904,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 aria-checked={autoSyncEnabled}
                 onClick={handleToggleAutoSync}
                 title="Automatically sync edits to Google Sheets"
-                className={`h-9 px-3 text-xs font-medium border rounded-md inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
+                className={`h-9 px-3 text-xs font-semibold border rounded-lg inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
                   autoSyncEnabled
-                    ? 'border-[#F97316]/60 bg-[#F97316]/15 text-[#FB923C]'
-                    : 'border-[#3F3F46] bg-[#18181B] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#52525B]'
+                    ? 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
+                    : 'border-[#D1D5DB] bg-white text-[#475569] hover:bg-[#F8FAFC]'
                 }`}
               >
                 <span className="hidden sm:inline">Auto-Sync</span>
                 <span
                   className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
-                    autoSyncEnabled ? 'bg-[#F97316]' : 'bg-[#3F3F46]'
+                    autoSyncEnabled ? 'bg-[#EA580C]' : 'bg-[#CBD5E1]'
                   }`}
                 >
                   <span
-                    className={`inline-block h-3 w-3 rounded-full bg-[#FAFAFA] transition-transform ${
+                    className={`inline-block h-3 w-3 rounded-full bg-white shadow-sm transition-transform ${
                       autoSyncEnabled ? 'translate-x-3.5' : 'translate-x-0.5'
                     }`}
                   />
@@ -1556,7 +1930,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 type="button"
                 onClick={handleRefreshSheet}
                 disabled={isLoadingSheet}
-                className="h-9 px-3 text-xs font-medium border border-[#3F3F46] bg-[#18181B] rounded-md text-[#E4E4E7] hover:text-[#FAFAFA] hover:border-[#52525B] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 transition-colors"
+                className="h-9 px-3 text-xs font-medium border border-[#D1D5DB] bg-white rounded-lg text-[#334155] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 transition-colors"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${isLoadingSheet ? 'animate-spin' : ''}`}
@@ -1569,7 +1943,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setSyncModalOpen(true)}
-                className="h-9 px-4 text-xs font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                className="h-9 px-4 text-xs font-semibold bg-[#EA580C] text-white rounded-lg hover:bg-[#C2410C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-xs"
               >
                 <UploadCloud className="w-3.5 h-3.5" />
                 Sync to Sheet ({dirtyItems.length})
@@ -1578,7 +1952,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={tryOpenSheetPicker}
-                className="h-9 px-4 text-xs font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] whitespace-nowrap shrink-0 transition-colors"
+                className="h-9 px-4 text-xs font-semibold bg-[#EA580C] text-white rounded-lg hover:bg-[#C2410C] whitespace-nowrap shrink-0 transition-colors shadow-xs"
               >
                 {source ? 'Switch Sheet' : 'Select Google Sheet'}
               </button>
@@ -1587,18 +1961,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 lg:px-6 lg:py-7 max-w-[1520px] w-full mx-auto">
           {/* Session Reconnect Banner (keeps user & active sheet intact if Google token expires after ~1hr) */}
           {sessionNeedsReconnect && (
             <div
               role="alert"
-              className="mb-5 px-4 py-3.5 rounded-md border border-[#F97316]/50 bg-[#F97316]/12 text-xs flex flex-wrap items-center justify-between gap-3"
+              className="mb-5 px-4 py-3.5 rounded-xl border border-[#FED7AA] bg-[#FFF7ED] text-xs flex flex-wrap items-center justify-between gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
             >
               <div className="min-w-0">
-                <p className="font-semibold text-[#FAFAFA]">
+                <p className="font-semibold text-[#9A3412]">
                   Google Sheets permission needs a quick refresh
                 </p>
-                <p className="text-[#E4E4E7]/85 mt-0.5 leading-relaxed">
+                <p className="text-[#C2410C] mt-0.5 leading-relaxed">
                   {reconnectNotice ||
                     'You are still signed in. Reconnect Google to keep syncing with your connected sheet.'}
                 </p>
@@ -1608,7 +1982,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   type="button"
                   onClick={onReconnect}
                   disabled={isReconnecting}
-                  className="h-9 px-4 text-xs font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60 transition-colors"
+                  className="h-9 px-4 text-xs font-semibold bg-[#EA580C] text-white rounded-lg hover:bg-[#C2410C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60 transition-colors"
                 >
                   {isReconnecting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1621,57 +1995,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           )}
 
-          {/* Notification Banner */}
-          {toast && (
-            <div
-              role="status"
-              className={`mb-5 px-4 py-3 rounded-md border text-xs font-medium flex items-center justify-between gap-3 ${
-                toast.kind === 'success'
-                  ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-400'
-                  : 'border-red-500/50 bg-red-950/40 text-red-400'
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                {toast.kind === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                )}
-                {toast.message}
-              </span>
-              <button
-                type="button"
-                onClick={() => setToast(null)}
-                aria-label="Dismiss notification"
-                className="opacity-75 hover:opacity-100"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
           {isLoadingSheet ? (
-            <div className="bg-[#111114] border border-[#27272A] rounded-lg p-12 flex flex-col items-center justify-center text-center">
-              <Loader2 className="w-6 h-6 text-[#F97316] animate-spin mb-3" />
-              <p className="text-sm font-medium text-[#FAFAFA]">
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-12 flex flex-col items-center justify-center text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <Loader2 className="w-6 h-6 text-[#EA580C] animate-spin mb-3" />
+              <p className="text-sm font-semibold text-[#0F172A]">
                 Loading spreadsheet data...
               </p>
-              <p className="text-xs text-[#A1A1AA] mt-1">
+              <p className="text-xs text-[#64748B] mt-1">
                 Detecting columns and protecting formula cells
               </p>
             </div>
           ) : !source && savedSheet && sessionNeedsReconnect ? (
-            <div className="bg-[#111114] border border-[#27272A] rounded-lg px-6 py-16 lg:py-24 text-center max-w-2xl mx-auto mt-6">
-              <FileSpreadsheet
-                className="w-10 h-10 text-[#F97316] mx-auto mb-4"
-                strokeWidth={1.5}
-              />
-              <h1 className="font-display text-xl font-semibold text-[#FAFAFA]">
+            <div className="bg-white border border-[#E5E7EB] rounded-xl px-6 py-16 lg:py-24 text-center max-w-2xl mx-auto mt-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <div className="w-12 h-12 rounded-xl bg-[#FFF7ED] border border-[#FED7AA] flex items-center justify-center mx-auto mb-4">
+                <FileSpreadsheet
+                  className="w-6 h-6 text-[#EA580C]"
+                  strokeWidth={1.75}
+                />
+              </div>
+              <h1 className="font-display text-xl font-semibold text-[#0F172A]">
                 Ready to resume your connected sheet
               </h1>
-              <p className="mt-2 text-sm text-[#A1A1AA] max-w-md mx-auto leading-relaxed">
+              <p className="mt-2 text-sm text-[#64748B] max-w-md mx-auto leading-relaxed">
                 Your saved sheet{' '}
-                <span className="text-[#FAFAFA] font-medium">
+                <span className="text-[#0F172A] font-semibold">
                   {savedSheet.spreadsheetName} / {savedSheet.sheetTitle}
                 </span>{' '}
                 is still connected. Refresh Google access once to load it back.
@@ -1682,7 +2029,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     type="button"
                     onClick={onReconnect}
                     disabled={isReconnecting}
-                    className="h-10 px-5 text-sm font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] transition-colors inline-flex items-center gap-2 disabled:opacity-60"
+                    className="h-10 px-5 text-sm font-semibold bg-[#EA580C] text-white rounded-lg hover:bg-[#C2410C] transition-colors inline-flex items-center gap-2 disabled:opacity-60"
                   >
                     {isReconnecting ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -1698,15 +2045,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           ) : !source ? (
             /* Empty signed-in state: no fake data */
-            <div className="bg-[#111114] border border-[#27272A] rounded-lg px-6 py-16 lg:py-24 text-center max-w-2xl mx-auto mt-6">
-              <FileSpreadsheet
-                className="w-10 h-10 text-[#F97316] mx-auto mb-4"
-                strokeWidth={1.5}
-              />
-              <h1 className="font-display text-xl font-semibold text-[#FAFAFA]">
+            <div className="bg-white border border-[#E5E7EB] rounded-xl px-6 py-16 lg:py-24 text-center max-w-2xl mx-auto mt-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <div className="w-12 h-12 rounded-xl bg-[#FFF7ED] border border-[#FED7AA] flex items-center justify-center mx-auto mb-4">
+                <FileSpreadsheet
+                  className="w-6 h-6 text-[#EA580C]"
+                  strokeWidth={1.75}
+                />
+              </div>
+              <h1 className="font-display text-xl font-semibold text-[#0F172A]">
                 Choose an inventory sheet to begin
               </h1>
-              <p className="mt-2 text-sm text-[#A1A1AA] max-w-md mx-auto leading-relaxed">
+              <p className="mt-2 text-sm text-[#64748B] max-w-md mx-auto leading-relaxed">
                 Select a spreadsheet from your Google Drive, paste a Google
                 Sheets link, or open your uploaded CSV snapshot to start
                 scanning, entering counts, and auditing stock.
@@ -1715,7 +2064,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setPickerOpen(true)}
-                  className="h-10 px-5 text-sm font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] transition-colors inline-flex items-center gap-2"
+                  className="h-10 px-5 text-sm font-semibold bg-[#EA580C] text-white rounded-lg hover:bg-[#C2410C] transition-colors inline-flex items-center gap-2"
                 >
                   <FileSpreadsheet className="w-4 h-4" />
                   Browse Google Drive
@@ -1727,7 +2076,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               {/* View Title & Metadata */}
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <h1 className="font-display text-xl font-semibold text-[#FAFAFA]">
+                  <h1 className="font-display text-2xl font-bold tracking-tight text-[#0F172A]">
                     {activeView === 'overview'
                       ? 'Audit Overview'
                       : activeView === 'scan'
@@ -1736,29 +2085,60 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           ? 'Discrepancy Review'
                           : 'Inventory Audit Grid'}
                   </h1>
-                  <p className="text-xs text-[#A1A1AA] mt-1 font-mono tabular-nums">
+                  <p className="text-xs text-[#64748B] mt-1 font-mono tabular-nums">
                     {source.kind === 'google-sheet'
                       ? 'Google Sheet'
                       : 'Local CSV (read-only source)'}
                     {lockedConfig ? ' · Locked' : ''} ·{' '}
                     {metrics.totalSkus.toLocaleString()} SKUs ·{' '}
-                    <span className={metrics.dirtySkus > 0 ? 'text-[#FB923C]' : ''}>
+                    <span
+                      className={
+                        metrics.dirtySkus > 0
+                          ? 'text-[#EA580C] font-semibold'
+                          : ''
+                      }
+                    >
                       {metrics.dirtySkus} unsaved edit
                       {metrics.dirtySkus === 1 ? '' : 's'}
                     </span>
                   </p>
                 </div>
 
-                {source.kind === 'csv' && (
-                  <button
-                    type="button"
-                    onClick={handleExportCsv}
-                    className="h-9 px-3.5 text-xs font-medium border border-[#3F3F46] bg-[#18181B] rounded-md text-[#FAFAFA] hover:border-[#F97316]/60 hover:text-[#FB923C] inline-flex items-center gap-1.5 transition-colors"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Download Updated CSV
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {source.kind === 'csv' && (
+                    <button
+                      type="button"
+                      onClick={handleExportCsv}
+                      className="h-9 px-3.5 text-xs font-medium border border-[#D1D5DB] bg-white rounded-lg text-[#334155] hover:border-[#EA580C] hover:text-[#C2410C] inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download Updated CSV
+                    </button>
+                  )}
+
+                  {activeView === 'grid' && (
+                    <button
+                      type="button"
+                      disabled={isResettingAll || resettableItems.length === 0}
+                      onClick={() => {
+                        setResetTargetItem(null);
+                        setResetPasswordModalOpen(false);
+                        setResetAllModalOpen(true);
+                      }}
+                      title="Fresh reset all counts back to 0 so you can re-audit from scratch (same Reset Password)"
+                      className="h-9 px-3.5 text-xs font-semibold bg-red-600 text-white rounded-lg hover:bg-red-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40 transition-colors shadow-xs"
+                    >
+                      {isResettingAll ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      )}
+                      {isResettingAll
+                        ? 'Resetting All...'
+                        : `Reset All${resettableItems.length > 0 ? ` (${resettableItems.length})` : ''}`}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {activeView === 'overview' && (
@@ -1788,6 +2168,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   onClearFocusedItem={() => setFocusedItemId(null)}
                   onIncrementBucket={handleIncrementBucket}
                   onSetBucket={handleSetBucket}
+                  onSaveRow={handleSaveRow}
+                  savingRowIds={savingRowIds}
+                  isSavingRow={(id) => savingRowIds.has(id)}
+                  onRequestResetRow={(item) => setResetTargetItem(item)}
+                  resettingRowIds={resettingRowIds}
                   onManualSaveCounts={handleManualSaveCounts}
                   onSaveDecline={handleSaveDecline}
                   onUndoScan={handleUndoScan}
@@ -1798,24 +2183,42 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
               {(activeView === 'grid' || activeView === 'discrepancies') && (
                 <div className="space-y-4">
+                  {activeView === 'discrepancies' && (
+                    <ScannedSkusList
+                      items={items}
+                      scanLog={scanLog}
+                      title="Scanned SKUs List (Connected)"
+                      defaultScope="discrepancy"
+                      onOpenCountPopup={(item) =>
+                        openCountPopup(item, activeBucket)
+                      }
+                      onOpenInScanner={openInScanner}
+                      onSaveRow={handleSaveRow}
+                      savingRowIds={savingRowIds}
+                      onRequestResetRow={(item) => setResetTargetItem(item)}
+                      resettingRowIds={resettingRowIds}
+                      onCancelItem={handleCancelItem}
+                    />
+                  )}
+
                   {/* Search + Filter Controls */}
-                  <div className="bg-[#111114] border border-[#27272A] rounded-lg p-3.5 flex flex-col gap-3">
+                  <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 flex flex-col gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <div className="relative flex-1 min-w-[220px]">
-                        <Search className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           placeholder="Search by product name, barcode, Sl No, or category..."
-                          className="w-full h-9 pl-9 pr-3 text-xs border border-[#3F3F46] rounded-md bg-[#0D0D10] text-[#FAFAFA] placeholder:text-[#71717A] focus:outline-none focus:border-[#F97316]"
+                          className="w-full h-9 pl-9 pr-3 text-xs border border-[#D1D5DB] rounded-lg bg-white text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#EA580C]"
                         />
                       </div>
                       <select
                         value={categoryFilter}
                         onChange={(e) => setCategoryFilter(e.target.value)}
                         aria-label="Filter by category"
-                        className="h-9 px-3 text-xs border border-[#3F3F46] rounded-md bg-[#0D0D10] text-[#FAFAFA] focus:outline-none focus:border-[#F97316]"
+                        className="h-9 px-3 text-xs border border-[#D1D5DB] rounded-lg bg-white text-[#0F172A] focus:outline-none focus:border-[#EA580C]"
                       >
                         <option value="all">All Categories</option>
                         {categories.map((c) => (
@@ -1834,7 +2237,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             setCategoryFilter('all');
                             setFilter('all');
                           }}
-                          className="h-9 px-3 text-xs font-medium text-[#A1A1AA] hover:text-[#FB923C] transition-colors"
+                          className="h-9 px-3 text-xs font-medium text-[#64748B] hover:text-[#EA580C] transition-colors"
                         >
                           Clear filters
                         </button>
@@ -1848,10 +2251,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             key={tab.id}
                             type="button"
                             onClick={() => setFilter(tab.id)}
-                            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                               filter === tab.id
-                                ? 'bg-[#F97316] text-[#09090B] font-semibold'
-                                : 'text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]'
+                                ? 'bg-[#EA580C] text-white font-semibold'
+                                : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
                             }`}
                           >
                             {tab.label}
@@ -1864,6 +2267,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <InventoryTable
                     items={filteredItems}
                     onSetBucket={handleSetBucket}
+                    onSaveRow={handleSaveRow}
+                    savingRowIds={savingRowIds}
+                    onRequestResetRow={(item) => setResetTargetItem(item)}
+                    resettingRowIds={resettingRowIds}
                     onRevertRow={handleRevertRow}
                     onOpenInScanner={openInScanner}
                     onOpenCountPopup={(item) => openCountPopup(item)}
@@ -1927,8 +2334,43 @@ export const Dashboard: React.FC<DashboardProps> = ({
           currentSheetTitle={source.sheetTitle}
           onLock={handleLockSheet}
           onUnlock={handleUnlockSheet}
+          onOpenPasswordSettings={() => openPasswordSettings('lock')}
         />
       )}
+
+      <ResetPasswordModal
+        isOpen={
+          resetPasswordModalOpen ||
+          resetTargetItem !== null ||
+          resetAllModalOpen
+        }
+        targetItem={resetTargetItem}
+        isResetAll={resetAllModalOpen}
+        resetAllCount={resettableItems.length}
+        totalSkuCount={items.length}
+        onClose={() => {
+          setResetTargetItem(null);
+          setResetPasswordModalOpen(false);
+          setResetAllModalOpen(false);
+        }}
+        onConfirmReset={handleResetRow}
+        onConfirmResetAll={handleResetAll}
+        onOpenPasswordSettings={() => openPasswordSettings('reset')}
+        onPasswordSaved={(message) => showToast('success', message)}
+      />
+
+      <PasswordSettingsModal
+        isOpen={passwordSettingsOpen}
+        initialTab={passwordSettingsTab}
+        accountEmail={user.email || ''}
+        lockedConfig={lockedConfig}
+        hasActiveSheet={Boolean(source)}
+        onClose={() => setPasswordSettingsOpen(false)}
+        onUpdateLockPin={handleUpdateLockPin}
+        onUnlockSheet={handleUnlockSheet}
+        onOpenLockSheetModal={() => setLockModalOpen(true)}
+        onNotice={(kind, message) => showToast(kind, message)}
+      />
 
       <CountingModal
         item={activeCountingItem}
@@ -1968,6 +2410,138 @@ export const Dashboard: React.FC<DashboardProps> = ({
           onConfirm={handleConfirmEnableAutoSync}
           onClose={() => setAutoSyncConfirmOpen(false)}
         />
+      )}
+
+      {/* Right-side compact auto-dismissing notifications (Match + Toast) */}
+      {(matchPopup || toast) && (
+        <div
+          aria-live="polite"
+          className="fixed top-20 right-4 z-50 w-72 max-w-[calc(100vw-2rem)] flex flex-col gap-2 pointer-events-none"
+        >
+          {matchPopup && (
+            <div
+              role="status"
+              className="pointer-events-auto bg-white border border-emerald-200 rounded-xl shadow-[0_8px_24px_rgba(16,185,129,0.18)] p-3 flex items-start gap-2.5"
+            >
+              <div className="w-7 h-7 rounded-lg bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="text-xs font-bold text-emerald-700">
+                    Stock Matched!
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setMatchPopup(null)}
+                    aria-label="Close match popup"
+                    className="p-0.5 text-[#94A3B8] hover:text-[#0F172A] rounded"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <p className="mt-0.5 text-[11px] font-semibold text-[#0F172A] truncate">
+                  {matchPopup.name}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-mono tabular-nums">
+                  <span className="text-[#64748B]">
+                    {matchPopup.barcode || `Sl #${matchPopup.slNo}`}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                    {matchPopup.onHand} = {matchPopup.qty}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {toast && (
+            <div
+              role="status"
+              className={`pointer-events-auto rounded-xl border p-2.5 flex items-start gap-2 shadow-[0_8px_20px_rgba(15,23,42,0.1)] text-[11px] font-medium ${
+                toast.kind === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-red-50 border-red-200 text-red-700'
+              }`}
+            >
+              {toast.kind === 'success' ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-red-600 mt-0.5" />
+              )}
+              <span className="min-w-0 flex-1 leading-snug break-words">
+                {toast.message}
+              </span>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                aria-label="Dismiss notification"
+                className="opacity-70 hover:opacity-100 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Blocking right-side Decline notification (must be manually checked & cancelled) */}
+      {declinePopup && (
+        <>
+          <div
+            className="fixed inset-0 z-[55] bg-slate-900/25 backdrop-blur-[1px]"
+            aria-hidden="true"
+          />
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Decline notification"
+            className="fixed top-20 right-4 z-[60] w-72 max-w-[calc(100vw-2rem)] bg-white border border-red-300 rounded-xl shadow-[0_14px_34px_rgba(220,38,38,0.24)] p-3.5 space-y-2.5"
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-7 h-7 rounded-lg bg-red-600 text-white flex items-center justify-center shrink-0">
+                <AlertCircle className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="text-xs font-bold text-red-700">
+                    Item Declined
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setDeclinePopup(null)}
+                    aria-label="Close decline notification"
+                    className="p-0.5 text-[#94A3B8] hover:text-red-700 rounded"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <p className="mt-0.5 text-[11px] font-semibold text-[#0F172A] truncate">
+                  {declinePopup.name}
+                </p>
+                <p className="text-[10px] font-mono tabular-nums text-[#64748B]">
+                  {declinePopup.barcode || `Sl #${declinePopup.slNo}`} · On Hand{' '}
+                  {declinePopup.onHand} · Scan {declinePopup.qty}
+                </p>
+              </div>
+            </div>
+
+            <div className="px-2.5 py-2 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800 leading-snug">
+              <span className="block text-[9px] font-bold uppercase tracking-wider text-red-600 mb-0.5">
+                Decline Message
+              </span>
+              {declinePopup.note || 'Item declined during audit.'}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setDeclinePopup(null)}
+              className="w-full h-8 text-xs font-semibold bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+            >
+              OK, Checked
+            </button>
+          </div>
+        </>
       )}
     </div>
   );
