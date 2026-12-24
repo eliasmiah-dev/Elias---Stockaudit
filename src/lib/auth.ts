@@ -6,7 +6,17 @@ import {
   signInWithPopup,
   User,
 } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+const firebaseConfig = {
+  apiKey: 'AIzaSyCVp21g2YcN4UpD1hsrjFLjCwOoTDvks4k',
+  authDomain: 'eliasstockaudit.firebaseapp.com',
+  projectId: 'eliasstockaudit',
+  storageBucket: 'eliasstockaudit.firebasestorage.app',
+  messagingSenderId: '127947463292',
+  appId: '1:127947463292:web:43cecfdf3bb0eb2054c7f9',
+  measurementId: 'G-5XZH76KQGF',
+};
+
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',

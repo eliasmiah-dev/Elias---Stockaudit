@@ -3,6 +3,7 @@ import { User } from 'firebase/auth';
 import { Loader2 } from 'lucide-react';
 import {
   clearAccessToken,
+  FIREBASE_PROJECT_ID,
   googleSignIn,
   initAuth,
   logout,
@@ -55,7 +56,7 @@ export default function App() {
         typeof window !== 'undefined' ? window.location.hostname : '';
       if (code === 'auth/unauthorized-domain') {
         setAuthNotice(
-          `Domain "${host}" is not authorized in Firebase Auth yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains (project: gen-lang-client-0569276306), then try again.`
+          `Domain "${host}" is not authorized in Firebase Auth yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains (project: ${FIREBASE_PROJECT_ID}), then try again.`
         );
       } else if (code === 'auth/popup-blocked') {
         setAuthNotice(
@@ -68,7 +69,7 @@ export default function App() {
         setAuthNotice('Sign-in was cancelled before completing.');
       } else if (code === 'auth/operation-not-allowed') {
         setAuthNotice(
-          'Google Sign-In is disabled in Firebase Console. Enable Google under Authentication → Sign-in method.'
+          `Google Sign-In is disabled in Firebase Console. Enable Google under Authentication → Sign-in method (project: ${FIREBASE_PROJECT_ID}).`
         );
       } else if (code === 'auth/network-request-failed') {
         setAuthNotice(
