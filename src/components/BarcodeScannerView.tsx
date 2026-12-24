@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   Keyboard,
   Save,
+  UploadCloud,
 } from 'lucide-react';
 import {
   InventoryItem,
@@ -47,6 +48,8 @@ interface BarcodeScannerViewProps {
   autoSyncStatus: 'idle' | 'syncing' | 'saved' | 'error';
   autoSyncMessage: string | null;
   canAutoSync: boolean;
+  dirtyCount: number;
+  onPushAllToSheet: () => void;
   onToggleAutoSync: () => void;
   onCancelItem: (itemId: string) => void;
   onClearFocusedItem: () => void;
@@ -77,6 +80,8 @@ export const BarcodeScannerView: React.FC<BarcodeScannerViewProps> = ({
   autoSyncStatus,
   autoSyncMessage,
   canAutoSync,
+  dirtyCount,
+  onPushAllToSheet,
   onToggleAutoSync,
   onCancelItem,
   onClearFocusedItem,
@@ -459,7 +464,9 @@ export const BarcodeScannerView: React.FC<BarcodeScannerViewProps> = ({
                 onClick={onToggleAutoSync}
                 title={
                   canAutoSync
-                    ? 'Toggle automatic Google Sheet updates'
+                    ? autoSyncEnabled
+                      ? 'Auto-Sync ON: edits update Google Sheets automatically'
+                      : 'Auto-Sync OFF: edits stay local until you click Push to Sheet'
                     : 'Auto-Sync is only available when connected to a Google Sheet'
                 }
                 className={`h-8 px-2.5 text-xs font-medium border rounded-md inline-flex items-center gap-2 transition-colors disabled:opacity-50 ${
@@ -468,7 +475,7 @@ export const BarcodeScannerView: React.FC<BarcodeScannerViewProps> = ({
                     : 'border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46]'
                 }`}
               >
-                <span>Auto-Sync</span>
+                <span>Auto-Sync {autoSyncEnabled && canAutoSync ? 'ON' : 'OFF'}</span>
                 <span
                   className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
                     autoSyncEnabled && canAutoSync
@@ -485,6 +492,16 @@ export const BarcodeScannerView: React.FC<BarcodeScannerViewProps> = ({
                   />
                 </span>
               </button>
+              {canAutoSync && !autoSyncEnabled && dirtyCount > 0 && (
+                <button
+                  type="button"
+                  onClick={onPushAllToSheet}
+                  className="h-8 px-3 text-xs font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <UploadCloud className="w-3.5 h-3.5" />
+                  Push to Sheet ({dirtyCount})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSoundEnabled((s) => !s)}

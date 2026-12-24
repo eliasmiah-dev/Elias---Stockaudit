@@ -20,6 +20,7 @@ import {
   Loader2,
   Lock,
   Unlock,
+  FileText,
 } from 'lucide-react';
 import {
   ActiveView,
@@ -65,6 +66,23 @@ import { AutoSyncConfirmModal } from './AutoSyncConfirmModal';
 
 const SCAN_BUCKET_STORAGE_KEY = 'stockaudit_scan_bucket_v1';
 const ACTIVE_SHEET_STORAGE_KEY = 'stockaudit_active_sheet_v1';
+const AUTO_SYNC_STORAGE_KEY = 'stockaudit_auto_sync_v1';
+
+function loadSavedAutoSync(): boolean {
+  try {
+    return window.localStorage.getItem(AUTO_SYNC_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveAutoSyncPref(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(AUTO_SYNC_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore storage errors
+  }
+}
 const VALID_BUCKETS: StockBucket[] = [
   'storeStock',
   'display',
@@ -194,7 +212,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
   );
   const autoLoadedLockRef = useRef(false);
 
-  const [autoSyncEnabled, setAutoSyncEnabled] = useState(false);
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState<boolean>(() =>
+    loadSavedAutoSync()
+  );
   const [autoSyncConfirmOpen, setAutoSyncConfirmOpen] = useState(false);
   const [autoSyncStatus, setAutoSyncStatus] = useState<
     'idle' | 'syncing' | 'saved' | 'error'
@@ -205,6 +225,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   latestItemsRef.current = items;
   const latestSourceRef = useRef<LoadedSheetSource | null>(source);
   latestSourceRef.current = source;
+  const accessTokenRef = useRef<string>(accessToken);
+  accessTokenRef.current = accessToken;
   const autoSyncEnabledRef = useRef(autoSyncEnabled);
   autoSyncEnabledRef.current = autoSyncEnabled;
   const pendingAutoSyncIdsRef = useRef<Set<string>>(new Set());
@@ -399,7 +421,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
       });
       setItems(builtItems);
       setScanLog([]);
-      setAutoSyncEnabled(false);
       setAutoSyncStatus('idle');
       setAutoSyncMessage(null);
       pendingAutoSyncIdsRef.current.clear();
@@ -601,11 +622,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
         return;
       }
 
+      const token = accessTokenRef.current;
+      if (!token) {
+        onAuthError();
+        return;
+      }
+
       setAutoSyncStatus('syncing');
       setAutoSyncMessage(null);
       try {
         await syncChangesToGoogleSheet(
-          accessToken,
+          token,
           currentSource.spreadsheetId,
           currentSource.sheetTitle,
           rowsToSync,
@@ -702,6 +729,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const handleToggleAutoSync = () => {
     if (autoSyncEnabled) {
       setAutoSyncEnabled(false);
+      autoSyncEnabledRef.current = false;
+      saveAutoSyncPref(false);
       pendingAutoSyncIdsRef.current.clear();
       if (autoSyncTimerRef.current !== null) {
         window.clearTimeout(autoSyncTimerRef.current);
@@ -709,7 +738,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
       }
       setAutoSyncStatus('idle');
       setAutoSyncMessage(null);
-      showToast('success', 'Auto-Sync turned off.');
+      showToast(
+        'success',
+        'Auto-Sync OFF. Click "Push to Sheet" when ready to update Google Sheets.'
+      );
       return;
     }
     if (source?.kind !== 'google-sheet') {
@@ -723,6 +755,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setAutoSyncConfirmOpen(false);
     setAutoSyncEnabled(true);
     autoSyncEnabledRef.current = true;
+    saveAutoSyncPref(true);
     showToast('success', 'Auto-Sync is now ON. Changes save to Google Sheets.');
     const currentDirty = latestItemsRef.current.filter((i) => i.isDirty);
     if (currentDirty.length > 0) {
@@ -1383,6 +1416,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </button>
           </>
         )}
+        <a
+          href="/USER_MANUAL.txt"
+          download="Elias-StockAudit-User-Manual.txt"
+          className="w-full px-3 py-2 rounded-md text-sm text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] flex items-center gap-2.5 transition-colors whitespace-nowrap"
+        >
+          <FileText className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+          User Manual (.txt)
+        </a>
       </div>
 
       {/* Account footer */}
@@ -1740,6 +1781,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   autoSyncStatus={autoSyncStatus}
                   autoSyncMessage={autoSyncMessage}
                   canAutoSync={source.kind === 'google-sheet'}
+                  dirtyCount={dirtyItems.length}
+                  onPushAllToSheet={() => setSyncModalOpen(true)}
                   onToggleAutoSync={handleToggleAutoSync}
                   onCancelItem={handleCancelItem}
                   onClearFocusedItem={() => setFocusedItemId(null)}
