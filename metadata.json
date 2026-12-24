@@ -1,0 +1,6 @@
+{
+  "name": "StockAudit",
+  "description": "Inventory audit dashboard connected to Google Drive and Google Sheets for barcode scanning, stock reconciliation, and safe sheet updates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,114 @@
+import { useEffect, useState } from 'react';
+import { User } from 'firebase/auth';
+import { Loader2 } from 'lucide-react';
+import {
+  clearAccessToken,
+  googleSignIn,
+  initAuth,
+  logout,
+} from './lib/auth';
+import { SignedOutScreen } from './components/SignedOutScreen';
+import { Dashboard } from './components/Dashboard';
+
+export default function App() {
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [needsAuth, setNeedsAuth] = useState(true);
+  const [token, setToken] = useState<string | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      (signedInUser, accessToken) => {
+        setUser(signedInUser);
+        setToken(accessToken);
+        setNeedsAuth(false);
+        setIsCheckingAuth(false);
+      },
+      () => {
+        setUser(null);
+        setToken(null);
+        setNeedsAuth(true);
+        setIsCheckingAuth(false);
+      }
+    );
+    return unsubscribe;
+  }, []);
+
+  const handleLogin = async () => {
+    setIsLoggingIn(true);
+    setAuthNotice(null);
+    try {
+      const result = await googleSignIn();
+      if (result) {
+        setToken(result.accessToken);
+        setUser(result.user);
+        setNeedsAuth(false);
+      }
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-blocked') {
+        setAuthNotice(
+          'Pop-up was blocked by your browser. Please allow pop-ups for this site and try again.'
+        );
+      } else if (code === 'auth/popup-closed-by-user') {
+        setAuthNotice('Sign-in was cancelled before completing.');
+      } else {
+        setAuthNotice(
+          'Could not sign in with Google. Please try again and allow Drive and Sheets access.'
+        );
+      }
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleAuthExpired = () => {
+    clearAccessToken();
+    setToken(null);
+    setNeedsAuth(true);
+    setAuthNotice(
+      'Your Google session expired. Please sign in again to continue accessing your spreadsheets.'
+    );
+  };
+
+  const handleSignOut = async () => {
+    await logout();
+    setUser(null);
+    setToken(null);
+    setNeedsAuth(true);
+    setAuthNotice(null);
+  };
+
+  if (isCheckingAuth) {
+    return (
+      <div className="min-h-screen bg-[#09090B] flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-6 h-6 text-[#F97316] animate-spin" />
+        <p className="text-xs text-[#A1A1AA]">Checking Google session...</p>
+      </div>
+    );
+  }
+
+  if (needsAuth || !user || !token) {
+    return (
+      <SignedOutScreen
+        onSignIn={handleLogin}
+        isSigningIn={isLoggingIn}
+        notice={authNotice}
+      />
+    );
+  }
+
+  return (
+    <Dashboard
+      user={user}
+      accessToken={token}
+      onAuthError={handleAuthExpired}
+      onSignOut={handleSignOut}
+    />
+  );
+}
