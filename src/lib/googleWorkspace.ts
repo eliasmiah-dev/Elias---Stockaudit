@@ -18,21 +18,54 @@ export class WorkspaceApiError extends Error {
   }
 }
 
-async function fetchJson<T>(url: string, options: RequestInit): Promise<T> {
-  const res = await fetch(url, options);
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
+async function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchJson<T>(
+  url: string,
+  options: RequestInit,
+  retries = 2
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const body = await res.json();
-      if (body?.error?.message) {
-        message = body.error.message;
+      const res = await fetch(url, options);
+      if (res.ok) {
+        return res.json() as Promise<T>;
       }
-    } catch {
-      // Ignore JSON parse errors on non-JSON bodies
+
+      let message = `Request failed (${res.status})`;
+      try {
+        const body = await res.json();
+        if (body?.error?.message) {
+          message = body.error.message;
+        }
+      } catch {
+        // Ignore JSON parse errors on non-JSON bodies
+      }
+
+      const isTransient = res.status === 429 || res.status >= 500;
+      if (!isTransient || attempt === retries) {
+        throw new WorkspaceApiError(message, res.status);
+      }
+      lastError = new WorkspaceApiError(message, res.status);
+    } catch (err) {
+      if (err instanceof WorkspaceApiError) {
+        throw err;
+      }
+      lastError = err;
+      if (attempt === retries) {
+        throw err instanceof Error
+          ? err
+          : new Error('Network error communicating with Google Sheets.');
+      }
     }
-    throw new WorkspaceApiError(message, res.status);
+    await sleep(500 * Math.pow(2, attempt));
   }
-  return res.json() as Promise<T>;
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Request failed after retries.');
 }
 
 /** Extract a spreadsheet ID from either a full Google Sheets URL or a bare ID. */

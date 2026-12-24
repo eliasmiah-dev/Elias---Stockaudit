@@ -253,6 +253,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const pendingAutoSyncIdsRef = useRef<Set<string>>(new Set());
   const autoSyncTimerRef = useRef<number | null>(null);
   const autoSyncChainRef = useRef<Promise<void>>(Promise.resolve());
+  const pushInFlightCountRef = useRef<number>(0);
+  const pullInFlightRef = useRef<boolean>(false);
 
   const [toast, setToast] = useState<{
     kind: 'success' | 'error';
@@ -729,6 +731,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         return;
       }
 
+      pushInFlightCountRef.current += 1;
       setAutoSyncStatus('syncing');
       setAutoSyncMessage(null);
       try {
@@ -743,29 +746,32 @@ export const Dashboard: React.FC<DashboardProps> = ({
         );
 
         const syncedById = new Map(rowsToSync.map((r) => [r.id, r]));
-        setItems((prev) =>
-          prev.map((item) => {
-            const written = syncedById.get(item.id);
-            if (!written) return item;
-            const nextOriginal = {
-              storeStock: written.storeStock,
-              display: written.display,
-              displayShelf: written.displayShelf,
-              reject: written.reject,
-              hasCountInput: written.hasCountInput,
-              sheetPhysicalStock: written.sheetPhysicalStock,
-              auditDecision: written.auditDecision,
-              declineNote: written.declineNote,
-            };
-            const stillDirty = checkDirtySnapshot(nextOriginal, item);
-            return {
-              ...item,
-              original: nextOriginal,
-              isDirty: stillDirty,
-              sessionChanged: opts?.isCancel ? stillDirty : true,
-            };
-          })
-        );
+        const nextItems = latestItemsRef.current.map((item) => {
+          const written = syncedById.get(item.id);
+          if (!written) return item;
+          const nextOriginal = {
+            storeStock: written.storeStock,
+            display: written.display,
+            displayShelf: written.displayShelf,
+            reject: written.reject,
+            hasCountInput: written.hasCountInput,
+            sheetPhysicalStock: written.sheetPhysicalStock,
+            auditDecision: written.auditDecision,
+            declineNote: written.declineNote,
+          };
+          const stillDirty = checkDirtySnapshot(nextOriginal, item);
+          return {
+            ...item,
+            original: nextOriginal,
+            initialBaseline: opts?.isCancel && !stillDirty
+              ? nextOriginal
+              : item.initialBaseline,
+            isDirty: stillDirty,
+            sessionChanged: opts?.isCancel ? stillDirty : true,
+          };
+        });
+        latestItemsRef.current = nextItems;
+        setItems(nextItems);
 
         setAutoSyncStatus('saved');
         setAutoSyncMessage(
@@ -781,12 +787,248 @@ export const Dashboard: React.FC<DashboardProps> = ({
         setAutoSyncStatus('error');
         setAutoSyncMessage(msg);
         showToast('error', `Sheet sync failed: ${msg}`);
+      } finally {
+        pushInFlightCountRef.current = Math.max(
+          0,
+          pushInFlightCountRef.current - 1
+        );
       }
     };
 
     autoSyncChainRef.current = autoSyncChainRef.current.then(run, run);
     return autoSyncChainRef.current;
   };
+
+  /**
+   * Strong Sheet -> Web pull sync:
+   * - Matches rows by unique barcode (falling back to SL + Display Name / row number)
+   * - Auto-corrects sheetRowNumber if rows were inserted/reordered in Google Sheets
+   * - Never overwrites rows that are currently dirty locally or queued for push
+   * - Propagates edits AND cancellations/resets made directly in Google Sheets to the web app
+   */
+  const pullLatestFromSheetQuietly = async () => {
+    const currentSource = latestSourceRef.current;
+    const token = accessTokenRef.current;
+    if (
+      !currentSource ||
+      currentSource.kind !== 'google-sheet' ||
+      !currentSource.spreadsheetId ||
+      !token ||
+      pullInFlightRef.current ||
+      pushInFlightCountRef.current > 0 ||
+      isLoadingSheet ||
+      isSyncing ||
+      isResettingAll
+    ) {
+      return;
+    }
+
+    pullInFlightRef.current = true;
+    try {
+      const { values, formulasSample } = await fetchSheetValues(
+        token,
+        currentSource.spreadsheetId,
+        currentSource.sheetTitle
+      );
+      if (values.length === 0) return;
+
+      // Skip applying if a push started while we were fetching.
+      if (pushInFlightCountRef.current > 0) return;
+
+      const latestSourceNow = latestSourceRef.current;
+      if (
+        !latestSourceNow ||
+        latestSourceNow.spreadsheetId !== currentSource.spreadsheetId ||
+        latestSourceNow.sheetTitle !== currentSource.sheetTitle
+      ) {
+        return;
+      }
+
+      const remoteItems = buildInventoryItems(values, latestSourceNow.columnMap);
+      const nextProtection = detectFormulaProtection(
+        formulasSample,
+        latestSourceNow.columnMap
+      );
+
+      // Build strong identity indexes for remote rows
+      const barcodeCounts = new Map<string, number>();
+      for (const r of remoteItems) {
+        const key = r.barcode.trim().toLowerCase();
+        if (key) barcodeCounts.set(key, (barcodeCounts.get(key) ?? 0) + 1);
+      }
+
+      const remoteByUniqueBarcode = new Map<string, InventoryItem>();
+      const remoteBySlAndName = new Map<string, InventoryItem>();
+      const remoteByRowNum = new Map<number, InventoryItem>();
+
+      for (const r of remoteItems) {
+        const bc = r.barcode.trim().toLowerCase();
+        if (bc && barcodeCounts.get(bc) === 1) {
+          remoteByUniqueBarcode.set(bc, r);
+        }
+        const slName = `${r.slNo.trim().toLowerCase()}|${r.displayName.trim().toLowerCase()}`;
+        if (slName !== '|') {
+          remoteBySlAndName.set(slName, r);
+        }
+        remoteByRowNum.set(r.sheetRowNumber, r);
+      }
+
+      let updatedCount = 0;
+      let cancelledIds = new Set<string>();
+      const currentItems = latestItemsRef.current;
+
+      const mergedItems = currentItems.map((local) => {
+        if (
+          local.isDirty ||
+          pendingAutoSyncIdsRef.current.has(local.id)
+        ) {
+          return local;
+        }
+
+        const bc = local.barcode.trim().toLowerCase();
+        const slName = `${local.slNo.trim().toLowerCase()}|${local.displayName.trim().toLowerCase()}`;
+        const remote =
+          (bc ? remoteByUniqueBarcode.get(bc) : undefined) ??
+          remoteBySlAndName.get(slName) ??
+          remoteByRowNum.get(local.sheetRowNumber);
+
+        if (!remote) return local;
+
+        const rowShifted = remote.sheetRowNumber !== local.sheetRowNumber;
+        const valuesChanged =
+          remote.storeStock !== local.storeStock ||
+          remote.display !== local.display ||
+          remote.displayShelf !== local.displayShelf ||
+          remote.reject !== local.reject ||
+          remote.sheetPhysicalStock !== local.sheetPhysicalStock ||
+          remote.hasCountInput !== local.hasCountInput ||
+          remote.auditDecision !== local.auditDecision ||
+          remote.sheetStatus !== local.sheetStatus ||
+          remote.quantityOnHand !== local.quantityOnHand ||
+          remote.salesPrice !== local.salesPrice;
+
+        if (!rowShifted && !valuesChanged) {
+          return local;
+        }
+
+        updatedCount += 1;
+        const localWasCounted =
+          getPhysicalTotal(local) > 0 ||
+          local.hasCountInput ||
+          local.auditDecision !== 'none';
+        const remoteIsCleared =
+          getPhysicalTotal(remote) === 0 &&
+          !remote.hasCountInput &&
+          remote.auditDecision === 'none';
+        const wasCancelledOnSheet = localWasCounted && remoteIsCleared;
+
+        if (wasCancelledOnSheet) {
+          cancelledIds.add(local.id);
+        }
+
+        const nextOriginal = {
+          storeStock: remote.storeStock,
+          display: remote.display,
+          displayShelf: remote.displayShelf,
+          reject: remote.reject,
+          hasCountInput: remote.hasCountInput,
+          sheetPhysicalStock: remote.sheetPhysicalStock,
+          auditDecision: remote.auditDecision,
+          declineNote: wasCancelledOnSheet ? '' : local.declineNote,
+        };
+
+        return {
+          ...local,
+          sheetRowNumber: remote.sheetRowNumber,
+          quantityOnHand: remote.quantityOnHand,
+          salesPrice: remote.salesPrice,
+          storeStock: remote.storeStock,
+          display: remote.display,
+          displayShelf: remote.displayShelf,
+          reject: remote.reject,
+          hasCountInput: remote.hasCountInput,
+          sheetPhysicalStock: remote.sheetPhysicalStock,
+          sheetStatus: remote.sheetStatus,
+          auditDecision: remote.auditDecision,
+          declineNote: wasCancelledOnSheet ? '' : local.declineNote,
+          original: nextOriginal,
+          initialBaseline: wasCancelledOnSheet
+            ? nextOriginal
+            : local.initialBaseline,
+          isDirty: false,
+          sessionChanged: wasCancelledOnSheet ? false : local.sessionChanged,
+          lastUpdatedAt: wasCancelledOnSheet ? null : local.lastUpdatedAt,
+        };
+      });
+
+      if (updatedCount > 0) {
+        latestItemsRef.current = mergedItems;
+        setItems(mergedItems);
+        setSource((prev) =>
+          prev
+            ? {
+                ...prev,
+                rawRows: values,
+                formulaProtection: nextProtection,
+              }
+            : prev
+        );
+        if (cancelledIds.size > 0) {
+          setScanLog((prev) =>
+            prev.filter((entry) => !cancelledIds.has(entry.itemId))
+          );
+          setMatchPopup((curr) =>
+            curr && cancelledIds.has(curr.id) ? null : curr
+          );
+          showToast(
+            'success',
+            `Synced ${cancelledIds.size} cancelled row${cancelledIds.size === 1 ? '' : 's'} from Google Sheet.`
+          );
+        } else {
+          showToast(
+            'success',
+            `Updated ${updatedCount} row${updatedCount === 1 ? '' : 's'} from Google Sheet.`
+          );
+        }
+      }
+    } catch (err) {
+      if (err instanceof WorkspaceApiError && err.status === 401) {
+        onAuthError();
+      }
+      // Keep quiet on transient background pull errors; next tick retries cleanly.
+    } finally {
+      pullInFlightRef.current = false;
+    }
+  };
+
+  // Live Sheet -> Web sync: poll every 12s while visible and immediately on window focus/visibility.
+  useEffect(() => {
+    if (!accessToken || source?.kind !== 'google-sheet' || !source.spreadsheetId) {
+      return;
+    }
+
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void pullLatestFromSheetQuietly();
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void pullLatestFromSheetQuietly();
+      }
+    }, 12000);
+
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken, source?.kind, source?.spreadsheetId, source?.sheetTitle]);
 
   const flushAutoSync = () => {
     if (autoSyncTimerRef.current !== null) {
@@ -1030,14 +1272,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
     latestItemsRef.current = nextItems;
     setItems(nextItems);
+    setScanLog((prev) => prev.filter((entry) => entry.itemId !== itemId));
+    setMatchPopup((curr) => (curr?.id === itemId ? null : curr));
     pendingAutoSyncIdsRef.current.delete(itemId);
 
     if (
-      autoSyncEnabledRef.current &&
-      latestSourceRef.current?.kind === 'google-sheet'
+      latestSourceRef.current?.kind === 'google-sheet' &&
+      checkDirtySnapshot(target.original, base)
     ) {
       void pushRowsToSheet([revertedItem], { isCancel: true });
-      showToast('success', `Cancelled & reverted on sheet: ${target.displayName}`);
+      showToast('success', `Cancelled & synced to sheet: ${target.displayName}`);
     } else {
       showToast('success', `Reverted: ${target.displayName}`);
     }
@@ -1504,6 +1748,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       return;
     }
     setIsSyncing(true);
+    pushInFlightCountRef.current += 1;
     try {
       const result = await syncChangesToGoogleSheet(
         accessToken,
@@ -1515,25 +1760,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
         source.headers
       );
 
-      setItems((prev) =>
-        prev.map((item) => {
-          if (!item.isDirty) return item;
-          return {
-            ...item,
-            original: {
-              storeStock: item.storeStock,
-              display: item.display,
-              displayShelf: item.displayShelf,
-              reject: item.reject,
-              hasCountInput: item.hasCountInput,
-              sheetPhysicalStock: item.sheetPhysicalStock,
-              auditDecision: item.auditDecision,
-              declineNote: item.declineNote,
-            },
-            isDirty: false,
-          };
-        })
-      );
+      const syncedIds = new Set(dirtyItems.map((d) => d.id));
+      const nextItems = latestItemsRef.current.map((item) => {
+        if (!syncedIds.has(item.id)) return item;
+        return {
+          ...item,
+          original: {
+            storeStock: item.storeStock,
+            display: item.display,
+            displayShelf: item.displayShelf,
+            reject: item.reject,
+            hasCountInput: item.hasCountInput,
+            sheetPhysicalStock: item.sheetPhysicalStock,
+            auditDecision: item.auditDecision,
+            declineNote: item.declineNote,
+          },
+          isDirty: false,
+        };
+      });
+      latestItemsRef.current = nextItems;
+      setItems(nextItems);
 
       setSyncModalOpen(false);
       showToast(
@@ -1550,6 +1796,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
         err instanceof Error ? err.message : 'Failed to sync to Google Sheets.'
       );
     } finally {
+      pushInFlightCountRef.current = Math.max(
+        0,
+        pushInFlightCountRef.current - 1
+      );
       setIsSyncing(false);
     }
   };

@@ -344,12 +344,28 @@ export function buildInventoryItems(
     const display = parseNumber(displayRaw);
     const displayShelf = parseNumber(shelfRaw);
     const reject = parseNumber(rejectRaw);
-    const sheetPhysicalStock = parseNullableNumber(physicalRaw);
+    const parsedPhysical = parseNullableNumber(physicalRaw);
 
     const hasBucketEntry =
       storeRaw !== '' || displayRaw !== '' || shelfRaw !== '' || rejectRaw !== '';
+    const hasPositiveBucket =
+      storeStock > 0 || display > 0 || displayShelf > 0 || reject > 0;
+    const isSheetPendingOrBlank =
+      normalizedSheetStatus === '' || normalizedSheetStatus === 'pending';
+
+    // When all buckets are empty/0 and the sheet status is blank or Pending,
+    // treat a 0 physical formula cell as uncounted/cancelled so web stays Pending.
+    const sheetPhysicalStock =
+      !hasPositiveBucket &&
+      parsedPhysical === 0 &&
+      auditDecision === 'none' &&
+      isSheetPendingOrBlank
+        ? null
+        : parsedPhysical;
+
     const hasCountInput =
-      hasBucketEntry ||
+      hasPositiveBucket ||
+      (hasBucketEntry && !isSheetPendingOrBlank) ||
       (sheetPhysicalStock !== null && physicalRaw !== '') ||
       auditDecision !== 'none';
 
