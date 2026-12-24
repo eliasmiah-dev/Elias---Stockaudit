@@ -90,8 +90,33 @@ export const BarcodeScannerView: React.FC<BarcodeScannerViewProps> = ({
 }) => {
   const [inputMode, setInputMode] = useState<InputMode>('scan');
   const [scanInput, setScanInput] = useState('');
-  const [autoIncrement, setAutoIncrement] = useState(true);
-  const [openPopupOnScan, setOpenPopupOnScan] = useState(true);
+  const [openPopupOnScan, setOpenPopupOnScan] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('stockaudit_popup_on_scan_v1');
+      return saved === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const setScanPopupMode = (popupOn: boolean) => {
+    setOpenPopupOnScan(popupOn);
+    try {
+      window.localStorage.setItem(
+        'stockaudit_popup_on_scan_v1',
+        String(popupOn)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+    inputRef.current?.focus();
+  };
+  const [lastScanFeedback, setLastScanFeedback] = useState<{
+    name: string;
+    barcode: string;
+    bucket: StockBucket;
+    newBucketQty: number;
+    newTotal: number;
+  } | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(focusedItemId);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -216,20 +241,25 @@ export const BarcodeScannerView: React.FC<BarcodeScannerViewProps> = ({
     setErrorMsg(null);
     setSelectedId(match.id);
     if (openPopupOnScan) {
+      setLastScanFeedback(null);
       if (soundEnabled) playScanBeep('ok');
       onOpenCountPopup(match);
       return;
     }
-    if (autoIncrement) {
-      const prevPhysical = getPhysicalTotal(match);
-      onIncrementBucket(match.id, activeBucket, 1);
-      if (soundEnabled) {
-        playScanBeep(
-          prevPhysical + 1 === match.quantityOnHand ? 'complete' : 'ok'
-        );
-      }
-    } else if (soundEnabled) {
-      playScanBeep('ok');
+    const prevPhysical = getPhysicalTotal(match);
+    const nextBucketQty = match[activeBucket] + 1;
+    onIncrementBucket(match.id, activeBucket, 1);
+    setLastScanFeedback({
+      name: match.displayName,
+      barcode: match.barcode,
+      bucket: activeBucket,
+      newBucketQty: nextBucketQty,
+      newTotal: prevPhysical + 1,
+    });
+    if (soundEnabled) {
+      playScanBeep(
+        prevPhysical + 1 === match.quantityOnHand ? 'complete' : 'ok'
+      );
     }
   };
 
@@ -514,27 +544,58 @@ export const BarcodeScannerView: React.FC<BarcodeScannerViewProps> = ({
             </div>
 
             {inputMode === 'scan' ? (
-              <div className="flex flex-wrap items-center gap-4 text-xs text-[#A1A1AA]">
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={openPopupOnScan}
-                    onChange={(e) => setOpenPopupOnScan(e.target.checked)}
-                    className="rounded border-[#3F3F46] bg-[#18181B] text-[#F97316] accent-[#F97316]"
-                  />
-                  Open counting popup on scan
-                </label>
-                {!openPopupOnScan && (
-                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={autoIncrement}
-                      onChange={(e) => setAutoIncrement(e.target.checked)}
-                      className="rounded border-[#3F3F46] bg-[#18181B] text-[#F97316] accent-[#F97316]"
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!openPopupOnScan}
+                  onClick={() => setScanPopupMode(!openPopupOnScan)}
+                  title="When ON, every barcode scan adds +1 to the selected location and turns Popup OFF"
+                  className={`h-8 px-2.5 text-xs font-medium border rounded-md inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+                    !openPopupOnScan
+                      ? 'border-[#F97316]/60 bg-[#F97316]/12 text-[#FB923C]'
+                      : 'border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46]'
+                  }`}
+                >
+                  <span>Auto +1 → {BUCKET_LABELS[activeBucket]}</span>
+                  <span
+                    className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                      !openPopupOnScan ? 'bg-[#F97316]' : 'bg-[#3F3F46]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3 w-3 rounded-full bg-white transition-transform ${
+                        !openPopupOnScan ? 'translate-x-3.5' : 'translate-x-0.5'
+                      }`}
                     />
-                    Auto-add +1 to {BUCKET_LABELS[activeBucket]}
-                  </label>
-                )}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={openPopupOnScan}
+                  onClick={() => setScanPopupMode(!openPopupOnScan)}
+                  title="When ON, scanning opens the counting popup and turns Auto +1 OFF"
+                  className={`h-8 px-2.5 text-xs font-medium border rounded-md inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+                    openPopupOnScan
+                      ? 'border-[#F97316]/60 bg-[#F97316]/12 text-[#FB923C]'
+                      : 'border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46]'
+                  }`}
+                >
+                  <span>Counting Popup</span>
+                  <span
+                    className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                      openPopupOnScan ? 'bg-[#F97316]' : 'bg-[#3F3F46]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3 w-3 rounded-full bg-white transition-transform ${
+                        openPopupOnScan ? 'translate-x-3.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </span>
+                </button>
               </div>
             ) : (
               <p className="text-xs text-[#A1A1AA]">
@@ -548,29 +609,49 @@ export const BarcodeScannerView: React.FC<BarcodeScannerViewProps> = ({
 
           {inputMode === 'scan' ? (
             /* Barcode scanner input */
-            <form onSubmit={handleScanSubmit} className="flex gap-2">
-              <div className="relative flex-1">
-                <Barcode className="w-4 h-4 text-[#F97316] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={scanInput}
-                  onChange={(e) => setScanInput(e.target.value)}
-                  placeholder="Scan or type barcode (e.g. CUR0705230009)..."
-                  className="w-full h-12 pl-10 pr-4 font-mono text-sm border border-[#3F3F46] rounded-md bg-[#0D0D10] text-[#FAFAFA] placeholder:text-[#52525B] focus:outline-none focus:border-[#F97316]"
-                />
-              </div>
-              <button
-                type="submit"
-                className="h-12 px-6 text-sm font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] transition-colors whitespace-nowrap shrink-0"
-              >
-                {openPopupOnScan
-                  ? 'Count Popup'
-                  : autoIncrement
-                    ? 'Scan +1'
-                    : 'Lookup'}
-              </button>
-            </form>
+            <div className="space-y-2.5">
+              <form onSubmit={handleScanSubmit} className="flex gap-2">
+                <div className="relative flex-1">
+                  <Barcode className="w-4 h-4 text-[#F97316] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={scanInput}
+                    onChange={(e) => setScanInput(e.target.value)}
+                    placeholder={
+                      openPopupOnScan
+                        ? `Scan barcode to open counting popup (${BUCKET_LABELS[activeBucket]})...`
+                        : `Scan barcode to add +1 to ${BUCKET_LABELS[activeBucket]}...`
+                    }
+                    className="w-full h-12 pl-10 pr-4 font-mono text-sm border border-[#3F3F46] rounded-md bg-[#0D0D10] text-[#FAFAFA] placeholder:text-[#52525B] focus:outline-none focus:border-[#F97316]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="h-12 px-6 text-sm font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {openPopupOnScan ? 'Count Popup' : 'Scan +1'}
+                </button>
+              </form>
+              {lastScanFeedback && !errorMsg && (
+                <div
+                  role="status"
+                  className="px-3 py-2 rounded-md border border-emerald-500/35 bg-emerald-950/35 text-xs text-emerald-300 flex items-center justify-between gap-3"
+                >
+                  <span className="truncate">
+                    <span className="font-semibold text-emerald-400">
+                      +1 added to {BUCKET_LABELS[lastScanFeedback.bucket]}
+                    </span>{' '}
+                    · {lastScanFeedback.name}
+                  </span>
+                  <span className="font-mono tabular-nums text-[11px] text-emerald-200 whitespace-nowrap shrink-0">
+                    {BUCKET_LABELS[lastScanFeedback.bucket]}:{' '}
+                    {lastScanFeedback.newBucketQty} · Total:{' '}
+                    {lastScanFeedback.newTotal}
+                  </span>
+                </div>
+              )}
+            </div>
           ) : (
             /* Manual entry fast lookup + quick quantity form */
             <div className="space-y-3">

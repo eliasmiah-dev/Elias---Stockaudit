@@ -176,8 +176,8 @@ export const SignedOutScreen: React.FC<SignedOutScreenProps> = ({
             </div>
 
             <p className="pt-4 border-t border-[#27272A] text-xs text-[#71717A]">
-              No inventory data is loaded or stored externally. Your access
-              token stays strictly in browser memory for this session.
+              No inventory data is stored on any external server. Your login
+              and connected sheet stay saved on this device until you sign out.
             </p>
           </div>
         </div>

@@ -64,12 +64,57 @@ import { CountingModal } from './CountingModal';
 import { AutoSyncConfirmModal } from './AutoSyncConfirmModal';
 
 const SCAN_BUCKET_STORAGE_KEY = 'stockaudit_scan_bucket_v1';
+const ACTIVE_SHEET_STORAGE_KEY = 'stockaudit_active_sheet_v1';
 const VALID_BUCKETS: StockBucket[] = [
   'storeStock',
   'display',
   'displayShelf',
   'reject',
 ];
+
+interface SavedActiveSheet {
+  spreadsheetId: string;
+  spreadsheetName: string;
+  sheetTitle: string;
+  webViewLink?: string;
+}
+
+function loadSavedActiveSheet(): SavedActiveSheet | null {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_SHEET_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedActiveSheet>;
+    if (
+      typeof parsed.spreadsheetId === 'string' &&
+      parsed.spreadsheetId.trim() !== '' &&
+      typeof parsed.spreadsheetName === 'string' &&
+      typeof parsed.sheetTitle === 'string' &&
+      parsed.sheetTitle.trim() !== ''
+    ) {
+      return {
+        spreadsheetId: parsed.spreadsheetId,
+        spreadsheetName: parsed.spreadsheetName,
+        sheetTitle: parsed.sheetTitle,
+        webViewLink:
+          typeof parsed.webViewLink === 'string' ? parsed.webViewLink : undefined,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveActiveSheet(sheet: SavedActiveSheet): void {
+  try {
+    window.localStorage.setItem(
+      ACTIVE_SHEET_STORAGE_KEY,
+      JSON.stringify(sheet)
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function loadSavedScanBucket(): StockBucket {
   try {
@@ -86,6 +131,10 @@ function loadSavedScanBucket(): StockBucket {
 interface DashboardProps {
   user: User;
   accessToken: string;
+  sessionNeedsReconnect?: boolean;
+  isReconnecting?: boolean;
+  reconnectNotice?: string | null;
+  onReconnect?: () => void;
   onAuthError: () => void;
   onSignOut: () => void;
 }
@@ -105,10 +154,17 @@ const FILTER_TABS: Array<{ id: AuditFilter; label: string }> = [
 export const Dashboard: React.FC<DashboardProps> = ({
   user,
   accessToken,
+  sessionNeedsReconnect = false,
+  isReconnecting = false,
+  reconnectNotice = null,
+  onReconnect,
   onAuthError,
   onSignOut,
 }) => {
   const [source, setSource] = useState<LoadedSheetSource | null>(null);
+  const [savedSheet, setSavedSheet] = useState<SavedActiveSheet | null>(() =>
+    loadSavedActiveSheet()
+  );
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [scanLog, setScanLog] = useState<ScanLogEntry[]>([]);
   const [isLoadingSheet, setIsLoadingSheet] = useState(false);
@@ -273,6 +329,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
     sheetTitle: string,
     webViewLink?: string
   ) => {
+    if (!accessToken) {
+      onAuthError();
+      return;
+    }
     setIsLoadingSheet(true);
     try {
       const { values, formulasSample } = await fetchSheetValues(
@@ -317,6 +377,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
       );
       const builtItems = buildInventoryItems(values, columnMap);
 
+      const nextSaved: SavedActiveSheet = {
+        spreadsheetId,
+        spreadsheetName,
+        sheetTitle,
+        webViewLink,
+      };
+      saveActiveSheet(nextSaved);
+      setSavedSheet(nextSaved);
       setSource({
         kind: 'google-sheet',
         spreadsheetId,
@@ -450,33 +518,51 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
   };
 
-  // Auto-open the locked Google Sheet right after signing in
+  // Auto-open the locked or last-connected Google Sheet whenever a valid token is active.
   useEffect(() => {
-    if (
-      autoLoadedLockRef.current ||
-      !lockedConfig ||
-      lockedConfig.kind !== 'google-sheet' ||
-      !lockedConfig.spreadsheetId ||
-      source
-    ) {
+    if (!accessToken || autoLoadedLockRef.current || source) {
       return;
     }
+    const target =
+      lockedConfig &&
+      lockedConfig.kind === 'google-sheet' &&
+      lockedConfig.spreadsheetId
+        ? {
+            spreadsheetId: lockedConfig.spreadsheetId,
+            spreadsheetName: lockedConfig.spreadsheetName,
+            sheetTitle: lockedConfig.sheetTitle,
+            webViewLink: lockedConfig.webViewLink,
+            label: 'locked',
+          }
+        : savedSheet
+          ? {
+              spreadsheetId: savedSheet.spreadsheetId,
+              spreadsheetName: savedSheet.spreadsheetName,
+              sheetTitle: savedSheet.sheetTitle,
+              webViewLink: savedSheet.webViewLink,
+              label: 'saved',
+            }
+          : null;
+
+    if (!target) return;
+
     autoLoadedLockRef.current = true;
     loadGoogleSheetTab(
-      lockedConfig.spreadsheetId,
-      lockedConfig.spreadsheetName,
-      lockedConfig.sheetTitle,
-      lockedConfig.webViewLink
+      target.spreadsheetId,
+      target.spreadsheetName,
+      target.sheetTitle,
+      target.webViewLink
     ).catch((err) => {
+      autoLoadedLockRef.current = false;
       showToast(
         'error',
         err instanceof Error
-          ? `Could not auto-load locked sheet: ${err.message}`
-          : 'Could not auto-load locked sheet.'
+          ? `Could not auto-load ${target.label} sheet: ${err.message}`
+          : `Could not auto-load ${target.label} sheet.`
       );
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lockedConfig, source]);
+  }, [accessToken, lockedConfig, savedSheet, source]);
 
   const checkDirtySnapshot = (
     baseline: InventoryItem['original'],
@@ -1461,6 +1547,39 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* Main Viewport */}
         <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto">
+          {/* Session Reconnect Banner (keeps user & active sheet intact if Google token expires after ~1hr) */}
+          {sessionNeedsReconnect && (
+            <div
+              role="alert"
+              className="mb-5 px-4 py-3.5 rounded-md border border-[#F97316]/50 bg-[#F97316]/12 text-xs flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <p className="font-semibold text-[#FAFAFA]">
+                  Google Sheets permission needs a quick refresh
+                </p>
+                <p className="text-[#E4E4E7]/85 mt-0.5 leading-relaxed">
+                  {reconnectNotice ||
+                    'You are still signed in. Reconnect Google to keep syncing with your connected sheet.'}
+                </p>
+              </div>
+              {onReconnect && (
+                <button
+                  type="button"
+                  onClick={onReconnect}
+                  disabled={isReconnecting}
+                  className="h-9 px-4 text-xs font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60 transition-colors"
+                >
+                  {isReconnecting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  {isReconnecting ? 'Reconnecting...' : 'Reconnect Google'}
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Notification Banner */}
           {toast && (
             <div
@@ -1499,6 +1618,42 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <p className="text-xs text-[#A1A1AA] mt-1">
                 Detecting columns and protecting formula cells
               </p>
+            </div>
+          ) : !source && savedSheet && sessionNeedsReconnect ? (
+            <div className="bg-[#111114] border border-[#27272A] rounded-lg px-6 py-16 lg:py-24 text-center max-w-2xl mx-auto mt-6">
+              <FileSpreadsheet
+                className="w-10 h-10 text-[#F97316] mx-auto mb-4"
+                strokeWidth={1.5}
+              />
+              <h1 className="font-display text-xl font-semibold text-[#FAFAFA]">
+                Ready to resume your connected sheet
+              </h1>
+              <p className="mt-2 text-sm text-[#A1A1AA] max-w-md mx-auto leading-relaxed">
+                Your saved sheet{' '}
+                <span className="text-[#FAFAFA] font-medium">
+                  {savedSheet.spreadsheetName} / {savedSheet.sheetTitle}
+                </span>{' '}
+                is still connected. Refresh Google access once to load it back.
+              </p>
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+                {onReconnect && (
+                  <button
+                    type="button"
+                    onClick={onReconnect}
+                    disabled={isReconnecting}
+                    className="h-10 px-5 text-sm font-semibold bg-[#F97316] text-[#09090B] rounded-md hover:bg-[#FB923C] transition-colors inline-flex items-center gap-2 disabled:opacity-60"
+                  >
+                    {isReconnecting ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-4 h-4" />
+                    )}
+                    {isReconnecting
+                      ? 'Reconnecting...'
+                      : 'Reconnect & Open Sheet'}
+                  </button>
+                )}
+              </div>
             </div>
           ) : !source ? (
             /* Empty signed-in state: no fake data */

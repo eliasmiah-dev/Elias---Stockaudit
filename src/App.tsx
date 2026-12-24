@@ -25,6 +25,14 @@ export default function App() {
         setUser(signedInUser);
         setToken(accessToken);
         setNeedsAuth(false);
+        setAuthNotice(null);
+        setIsCheckingAuth(false);
+      },
+      (signedInUser) => {
+        // Keep the user signed into the app even if the short-lived Google OAuth token expired.
+        setUser(signedInUser);
+        setToken(null);
+        setNeedsAuth(false);
         setIsCheckingAuth(false);
       },
       () => {
@@ -86,11 +94,11 @@ export default function App() {
   };
 
   const handleAuthExpired = () => {
+    // Do NOT log the user out — only mark the Google Sheets token for 1-click reconnect.
     clearAccessToken();
     setToken(null);
-    setNeedsAuth(true);
     setAuthNotice(
-      'Your Google session expired. Please sign in again to continue accessing your spreadsheets.'
+      'Google Sheets access token expired (Google expires it after ~1 hour). Click Reconnect Google to keep working on your sheet.'
     );
   };
 
@@ -111,7 +119,7 @@ export default function App() {
     );
   }
 
-  if (needsAuth || !user || !token) {
+  if (needsAuth || !user) {
     return (
       <SignedOutScreen
         onSignIn={handleLogin}
@@ -124,7 +132,11 @@ export default function App() {
   return (
     <Dashboard
       user={user}
-      accessToken={token}
+      accessToken={token ?? ''}
+      sessionNeedsReconnect={!token}
+      isReconnecting={isLoggingIn}
+      reconnectNotice={authNotice}
+      onReconnect={handleLogin}
       onAuthError={handleAuthExpired}
       onSignOut={handleSignOut}
     />
